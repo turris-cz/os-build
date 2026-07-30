@@ -1,0 +1,55 @@
+From 63117c99114a2bacde3ee2f0fb855d1f2f9ca3bf Mon Sep 17 00:00:00 2001
+From: Tomas Zak <tomas.zak@turris.com>
+Date: Thu, 30 Jul 2026 14:28:29 +0200
+Subject: [PATCH] lxc: use router storage instead of ram
+
+Due to size of containers some containers is not possbile to unpack and prepare
+on our routers, especially Mox with only 512MB RAM. OS this change move
+preparation of the containers from /tmp (RAM) to drive.
+---
+ ...050-use-local_storage-instead-of-ram.patch | 33 +++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+ create mode 100644 utils/lxc/patches/050-use-local_storage-instead-of-ram.patch
+
+diff --git a/utils/lxc/patches/050-use-local_storage-instead-of-ram.patch b/utils/lxc/patches/050-use-local_storage-instead-of-ram.patch
+new file mode 100644
+index 000000000..48cac7c24
+--- /dev/null
++++ b/utils/lxc/patches/050-use-local_storage-instead-of-ram.patch
+@@ -0,0 +1,33 @@
++Index: lxc-6.0.5/templates/lxc-download.in
++===================================================================
++--- lxc-6.0.5.orig/templates/lxc-download.in
+++++ lxc-6.0.5/templates/lxc-download.in
++@@ -26,7 +26,7 @@ DOWNLOAD_TARGET="system"
++ DOWNLOAD_URL=
++ DOWNLOAD_USE_CACHE="false"
++ DOWNLOAD_VARIANT="default"
++-DOWNLOAD_TEMP=
+++DOWNLOAD_TEMP="${DOWNLOAD_TEMP:-/srv/lxc-tmp}"
++ DOWNLOAD_VERBOSE="false"
++ 
++ LXC_MAPPED_GID=
++@@ -206,8 +206,8 @@ fi
++ trap cleanup EXIT HUP INT TERM
++ 
++ # /tmp may be mounted in tmpfs or noexec
++-if mountpoint -q /tmp; then
++-  DOWNLOAD_TEMP="${LXC_PATH}"
+++if [ -z "${DOWNLOAD_TEMP}" ] && mountpoint -q /tmp; then
+++	DOWNLOAD_TEMP="${LXC_PATH}"
++ fi
++ 
++ if ! command -V mktemp >/dev/null 2>&1; then
++@@ -279,7 +279,7 @@ else
++ fi
++ 
++ # Allow the setting of the LXC_CACHE_PATH with the usage of environment variables.
++-LXC_CACHE_PATH="${LXC_CACHE_PATH:-"${LXC_CACHE_BASE}"}"
+++LXC_CACHE_PATH="${LXC_CACHE_PATH:-/srv/lxc-cache}"
++ LXC_CACHE_PATH="${LXC_CACHE_PATH}/download/${DOWNLOAD_DIST}"
++ LXC_CACHE_PATH="${LXC_CACHE_PATH}/${DOWNLOAD_RELEASE}/${DOWNLOAD_ARCH}/"
++ LXC_CACHE_PATH="${LXC_CACHE_PATH}/${DOWNLOAD_VARIANT}"
+-- 
+2.55.0
+
