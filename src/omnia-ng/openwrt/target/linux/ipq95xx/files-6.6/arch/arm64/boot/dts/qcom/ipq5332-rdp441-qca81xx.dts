@@ -30,7 +30,7 @@
 
 	chosen {
 		stdout-path = "serial0";
-		bootargs-append = " clk_ignore_unused";
+		bootargs-append = " clk_ignore_unused pcie_pme=nomsi";
 	};
 
 #if defined(__IPQ_MEM_PROFILE_256_MB__)
@@ -47,13 +47,13 @@
 	 * |       320 KB not-reserved, used by linux        |
 	 * +--------+--------------+-------------------------+
 	 * | WLAN   |              |                         |
-	 * |   Q6   |  0x4A900000  |          20MB           |
+	 * |   Q6   |  0x4A900000  |          10MB           |
 	 * +--------+--------------+-------------------------+
-	 * |  QDSS  |  0x4BD00000  |           1MB           |
+	 * | Q6DATA |  0x4B300000  |          12MB           |
 	 * +--------+--------------+-------------------------+
-	 * |  WKK0  |  0x4BE00000  |          12MB           |
+	 * |  WKK0  |  0x4BF00000  |          12MB           |
 	 * +--------+--------------+-------------------------+
-	 * |       17 MB not-reserved, used by linux         |
+	 * |       18 MB not-reserved, used by linux         |
 	 * +--------+--------------+-------------------------+
 	 * |  MLO   |  0x4DB00000  |           5MB           |
 	 * +--------+--------------+-------------------------+
@@ -85,28 +85,15 @@
 
 		q6_region: wcnss@4a900000 {
 			no-map;
-			reg = <0x0 0x4A900000 0x0 0x1400000>;
+			reg = <0x0 0x4A900000 0x0 0xa00000>;
 		};
-
-		m3_dump: m3_dump@0x4be00000 {
+		q6_ipq5332_data: q6_ipq5332_data@4b300000 {
 			no-map;
-			reg = <0x0 0x4be00000 0x0 0x100000>;
-			status = "disabled";
+			reg = <0x0 0x4b300000 0x0 0xc00000>;
 		};
-
-		q6_etr_region: q6_etr_dump@1 {
+		qcn9224_pcie0: qcn9224_pcie0@4bf00000 {
 			no-map;
-			reg = <0x0 0x4bd00000 0x0 0x100000>;
-		};
-
-		q6_caldb_region:q6_caldb_region@1 {
-			no-map;
-			status = "disabled";
-		};
-
-		qcn9224_pcie0: qcn9224_pcie0@4be00000 {
-			no-map;
-			reg = <0x0 0x4be00000 0x0 0xc00000>;
+			reg = <0x0 0x4bf00000 0x0 0xc00000>;
 		};
 
 		mlo_global_mem0: mlo_global_mem_0@0x4db00000 {
@@ -251,11 +238,18 @@
 							switch_handle = <&switch1>;
 							switch_cpu_port = <0>;
 						};
+						fixed-link {
+							speed = <2500>;
+							full-duplex;
+							pause;
+						};
 					};
 					port@1 {
 						port_id = <2>;
 						phy_address = <12>;
 						ethernet-phy-ieee802.3-c45;
+						phy-handle = <&phy4>;
+						phy-mode = "usxgmii";
 					};
 				};
 			};
@@ -336,9 +330,6 @@
 			reg = <0x3a504000 0x4000>;
 			qcom,mactype = <1>;
 			local-mac-address = [000000000000];
-			qcom,phy-mdio-addr = <12>;
-			qcom,link-poll = <1>;
-			phy-mode = "usxgmii";
 		};
 
 		gmac2:dp2 {
@@ -348,7 +339,6 @@
 			reg = <0x3a500000 0x4000>;
 			qcom,mactype = <1>;
 			local-mac-address = [000000000000];
-			phy-mode = "sgmii";
 			qcom,mht-dev = <1>;
 			qcom,is_switch_connected = <1>;
 			qcom,ppe-offload-disabled = <1>;
@@ -512,7 +502,6 @@
 	pinctrl-names = "default";
 	perst-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
 	status = "okay";
-
 	pcie0_rp {
 		reg = <0 0 0 0 0>;
 
@@ -523,9 +512,18 @@
 					0x0 0x4 0x0 0x0 0x0 0x0>; /* End of arguments */
 			memory-region = <&qcn9224_pcie0>, <&mhi_region0>, <&mlo_global_mem0>;
 			memory-region-names = "host-ddr-mem", "mhi-region", "mlo-global-mem";
+#if !defined(__IPQ_MEM_PROFILE_256_MB__)
 			qcom,early_cal_enabled = "supported";
 			qcom,caldata_offset = <0x26800>;
+#ifdef __IPQ_MEM_PROFILE_512_MB__
+			qcom,caldb_offset = <0xD00000>;
+#else
+			qcom,caldb_offset = <0x1100000>;
+#endif
+			qcom,caldb_size = <0x800000>;
+#endif
 			qcom,board_id = <0x15>;
+#if !defined(__IPQ_MEM_PROFILE_256_MB__)
 			qcom,wsi = <&wsi>;
 			qcom,wsi_index = <1>;
 			ports {
@@ -534,25 +532,30 @@
 
 				port@0 {
 					reg = <0>;
-
+#if !defined(__IPQ_MEM_PROFILE_256_MB__) && !defined(__IPQ_MEM_PROFILE_512_MB__)
 					wifi1_wsi_tx: endpoint {
 						remote-endpoint = <&wifi2_wsi_rx>;
 					};
+#else
+					wifi1_wsi_tx: endpoint {
+						remote-endpoint = <&wifi0_wsi_rx>;
+					};
+#endif
 				};
 
 				port@1 {
 					reg = <1>;
-
 					wifi1_wsi_rx: endpoint {
 						remote-endpoint = <&wifi0_wsi_tx>;
 					};
 				};
 			};
+#endif
 		};
 	};
 };
 
-#if !defined(__IPQ_MEM_PROFILE_256_MB__)
+#if !defined(__IPQ_MEM_PROFILE_256_MB__) && !defined(__IPQ_MEM_PROFILE_512_MB__)
 &pcie1_phy_x2 {
 	status = "okay";
 };
@@ -562,7 +565,6 @@
 	pinctrl-names = "default";
 	perst-gpios = <&tlmm 47 GPIO_ACTIVE_LOW>;
 	status = "okay";
-
 	pcie1_rp {
 		reg = <0 0 0 0 0>;
 
@@ -576,8 +578,13 @@
 			memory-region-names = "host-ddr-mem", "mhi-region", "mlo-global-mem";
 			qcom,early_cal_enabled = "supported";
 			qcom,caldata_offset = <0x58800>;
+			qcom,caldb_offset = <0x1100000>;
+#elif defined(__IPQ_MEM_PROFILE_512_MB__)
+			qcom,caldb_offset = <0xD00000>;
 #endif
+			qcom,caldb_size = <0x800000>;
 			qcom,board_id = <0x16>;
+#if !defined(__IPQ_MEM_PROFILE_256_MB__)
 			qcom,wsi = <&wsi>;
 			qcom,wsi_index = <2>;
 			ports {
@@ -600,61 +607,37 @@
 					};
 				};
 			};
+#endif
 		};
 	};
 };
 
-&q6v5_wcss {
-	q6_wcss_pd1: remoteproc_pd1 {
-		memory-region = <&q6_ipq5332_data>,
-				<&m3_dump>,
-				<&q6_etr_region>,
-				<&q6_caldb_region>;
-	};
-};
 
 #endif
-
 &wifi0 {
 	led-gpio = <&tlmm 36 GPIO_ACTIVE_HIGH>;
-#if defined(__RPROC_DISABLE_MPD_SUPPORT__)
 	qcom,rproc = <&q6v5_wcss>;
-	dump-region = <&q6_ipq5332_data>,
-		<&m3_dump>,
-#if !defined(__IPQ_MEM_PROFILE_256_MB__)
-		<&q6_etr_region>,
-		<&q6_caldb_region>;
-#endif
-#else
-	qcom,rproc = <&q6_wcss_pd1>;
-	qcom,rproc_rpd = <&q6v5_wcss>;
+	dump-region =
+		<&q6_ipq5332_data>,
+		<&mlo_global_mem0>;
 	qcom,multipd_arch;
-#endif
 	qcom,userpd-subsys-name = "q6v5_wcss_userpd1";
-#if defined(__IPQ_MEM_PROFILE_256_MB__)
-	memory-region = <&q6_region>, <&q6_region>, <&mlo_global_mem0>;
-	memory-region-names = "q6-region", "q6-region-1", "mlo-global-mem";
-#else
-	memory-region = <&q6_region>, <&q6_region>, <&q6_ipq5332_data>, <&m3_dump>,
-		<&mlo_global_mem0>,<&q6_etr_region>;
-	memory-region-names = "q6-region", "q6-1region-1", "host-ddr-mem", "m3-dump",
-		"mlo-global-mem", "q6-etr-dump";
-#endif
-	qcom,wsi = <&wsi>;
-	qcom,wsi_index = <0>;
+	memory-region = <&q6_region>, <&q6_ipq5332_data>, <&mlo_global_mem0>;
+	memory-region-names = "q6-region", "host-ddr-mem", "mlo-global-mem";
 	qcom,wsi-controller;
 	qcom,board_id = <0x12>;
 	qcom,bdf-addr = <0x4B500000 0x4B500000 0x4B240000 0x0 0x0 0x0>;
 	hw_link_id = <0 0>;
 	status = "okay";
-
+#if !defined(__IPQ_MEM_PROFILE_256_MB__)
+	qcom,wsi = <&wsi>;
+	qcom,wsi_index = <0>;
 	ports {
 		#address-cells = <1>;
 		#size-cells = <0>;
 
 		port@0 {
 			reg = <0>;
-
 			wifi0_wsi_tx: endpoint {
 				remote-endpoint = <&wifi1_wsi_rx>;
 			};
@@ -662,12 +645,18 @@
 
 		port@1 {
 			reg = <1>;
-
+#if !defined(__IPQ_MEM_PROFILE_256_MB__) && !defined(__IPQ_MEM_PROFILE_512_MB__)
 			wifi0_wsi_rx: endpoint {
 				remote-endpoint = <&wifi2_wsi_tx>;
 			};
+#else
+			wifi0_wsi_rx: endpoint {
+				remote-endpoint = <&wifi1_wsi_tx>;
+			};
+#endif
 		};
 	};
+#endif
 };
 
 &qcn9224_pcie0 {
@@ -812,7 +801,6 @@
 		function = "gpio";
 		drive-strength = <8>;
 		bias-pull-up;
-		output-low;
 	};
 
 	pcie1_default_state: pcie1-default-state {
@@ -820,7 +808,6 @@
 		function = "gpio";
 		drive-strength = <8>;
 		bias-pull-up;
-		output-low;
 	};
 };
 

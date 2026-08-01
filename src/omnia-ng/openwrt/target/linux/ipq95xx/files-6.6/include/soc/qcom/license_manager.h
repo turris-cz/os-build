@@ -89,6 +89,8 @@ struct lm_svc_ctx {
 	struct qmi_handle *lm_svc_hdl;
 	struct list_head clients_feature_list;
 	struct list_head soc_hw_feature_list;
+	struct list_head devices_list;     /* List of registered devices */
+	int device_count;                  /* Count of registered devices */
 	bool license_feature;
 	bool license_buf_valid;
 	void *license_buf;
@@ -97,6 +99,7 @@ struct lm_svc_ctx {
 	size_t license_buf_len;
 	bool soc_bounded;
 	bool tmel_bounded;
+	bool ep_tmel_bounded;              /* TMEL on Q6 Trestles (QMI over PCIe) */
 };
 
 enum sec_feature_status_type {
@@ -177,11 +180,13 @@ struct ttime_get_req_params {
 	void *params_buf;
 	u32 buf_len;
 	u32 used_buf_len;
+	u8 device_id;
 };
 
 struct ttime_set {
 	void *ttime_buf;
 	u32 buf_len;
+	u8 device_id;
 };
 
 struct lm_install_resp {
@@ -193,17 +198,27 @@ struct lm_install_resp {
 struct lm_install_info {
 	struct lm_install_resp lm_resp[TMEL_BOUND_MAX_LICENSE_FILES];
 	u32 num_of_resp;
+	u8 device_id;
 };
 
 struct lm_get_toBeDel_lic {
 	u64 identifiers[TMEL_BOUND_MAX_LICENSE_FILES];
 	u32 used_len;
+	u8 device_id;
 };
 
 struct lm_license_check_cbor {
 	void *buf;
 	u32 buf_len;
 	u32 used_len;
+	u8 device_id;
+};
+
+struct device_info {
+	int domain_num;      /* PCIe domain number (-1 for SoC) */
+	int attach_num;      /* Sequential attach number (1, 2, 3... for PCIe devices, -1 for SoC) */
+	bool is_soc;         /* Flag to identify if this is SoC */
+	struct list_head node;
 };
 
 #define GET_FID_INFO 		_IOWR('L', 1, struct client_target_info)
@@ -215,6 +230,7 @@ struct lm_license_check_cbor {
 #define LICENSE_INSTALL		_IOWR('L', 7, struct lm_install_info)
 #define GET_TOBEDEL_LICENSES	_IOWR('L', 8, struct lm_get_toBeDel_lic)
 #define LICENSE_CHECK		_IOWR('L', 9, struct lm_license_check_cbor)
+#define DEVICE_COUNT		_IOR('L', 10, int)
 
 enum req_type {
 	INTERNAL,

@@ -382,6 +382,24 @@
 		minidump_mem: minidump_mem@0 {
 			no-map;
 		};
+
+		uio_firmware: uio_firmware@0 {
+			compatible = "qcom,debug-uio-firmware";
+			size = <0x0 0x2000>;
+			no-map;
+		};
+
+		uio_host: uio_host@0 {
+			compatible = "qcom,debug-uio-host";
+			size = <0x0 0x2000>;
+			no-map;
+		};
+
+		uio_nss: uio_nss@0 {
+			compatible = "qcom,debug-uio-nss";
+			size = <0x0 0x2000>;
+			no-map;
+		};
 	};
 
 	license_manager: license_manager {
@@ -457,6 +475,27 @@
 			gpio-ranges = <&tlmm 0 0 50>;
 			interrupt-controller;
 			#interrupt-cells = <2>;
+
+			bt_pins: bt-pins {
+				pta1_0 {
+					pins = "gpio40";
+					function = "PTA0_0";
+					drive-strength = <8>;
+					bias-disable;
+				};
+				pta1_1 {
+					pins = "gpio41";
+					function = "PTA0_1";
+					drive-strength = <8>;
+					bias-disable;
+				};
+				pta1_2 {
+					pins = "gpio42";
+					function = "PTA0_2";
+					drive-strength = <8>;
+					bias-disable;
+				};
+			};
 
 			qup_uart0_default: qup-uart0-default-state {
 				qup_uart0_tx: tx-pins {
@@ -1031,11 +1070,10 @@
 					   <&wcss_smp2p_out 1>;
 			qcom,smem-state-names = "shutdown",
 						"stop";
-
 			memory-region = <&q6_region>,
-					<&m3_dump>,
-					<&q6_etr_region>,
-					<&q6_ipq5424_caldb>,
+#ifndef __IPQ_MEM_PROFILE_256_MB__
+					<&q6_ipq5424_data>,
+#endif
 					<&mlo_global_mem0>;
 			qcom,bootargs_smem = <507>;
 			qcom,bootargs_version = <2>;
@@ -1074,30 +1112,6 @@
 				status = "disabled";
 			};
 #endif
-		};
-
-		userpd_1: userpd1 {
-			compatible = "qcom,ipq5424-q6v5-upd";
-			memory-region = <&q6_region>;
-			qcom,rproc = <&q6v5_wcss>;
-			firmware = "IPQ5424/q6_fw1.mdt";
-			m3_firmware = "IPQ5424/iu_fw.mdt";
-			interrupts-extended = <&wcss_smp2p_in 8 0>,
-					      <&wcss_smp2p_in 9 0>,
-					      <&wcss_smp2p_in 12 0>,
-					      <&wcss_smp2p_in 11 0>;
-			interrupt-names = "fatal",
-					  "ready",
-					  "spawn-ack",
-					  "stop-ack";
-
-			qcom,smem-states = <&wcss_smp2p_out 8>,
-					   <&wcss_smp2p_out 9>,
-					   <&wcss_smp2p_out 10>;
-			qcom,smem-state-names = "shutdown",
-						"stop",
-						"spawn";
-			status = "disabled";
 		};
 
 		intc: interrupt-controller@f200000 {
@@ -1742,11 +1756,18 @@
 			interrupts = <GIC_SPI 0 IRQ_TYPE_EDGE_RISING>;
 			clocks = <&sleep_clk>;
 			timeout-sec = <30>;
-			qcom,restart-reason = <&imem 0x7b0 0x5>;
+			qcom,restart-reason = <&imem 0x7b0 0x5 0x1>;
 		};
 
 		noc_lat_bw {
 			compatible = "qcom,noc-tprobe-driver";
+		};
+
+		qci_snoop_comp {
+			compatible = "qcom,qci-snoop-comp-driver";
+			reg = <0xAC9000 0x1000>;
+			reg-names = "eventcounter-base";
+			status = "ok";
 		};
 
 		apss_comp {
@@ -1988,6 +2009,7 @@
 			num-lanes = <2>;
 			#address-cells = <3>;
 			#size-cells = <2>;
+			qcom,aspm-enabled;
 			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 			cal-status-offset = <0x2400000>;
 
@@ -2086,6 +2108,7 @@
 			num-lanes = <2>;
 			#address-cells = <3>;
 			#size-cells = <2>;
+			qcom,aspm-enabled;
 			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 			cal-status-offset = <0x2400000>;
 
@@ -2184,6 +2207,7 @@
 			num-lanes = <1>;
 			#address-cells = <3>;
 			#size-cells = <2>;
+			qcom,aspm-enabled;
 			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 			cal-status-offset = <0x2400000>;
 
@@ -2282,6 +2306,7 @@
 			num-lanes = <1>;
 			#address-cells = <3>;
 			#size-cells = <2>;
+			qcom,aspm-enabled;
 			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 			cal-status-offset = <0x2400000>;
 
@@ -2383,8 +2408,13 @@
 			qcom,rproc = <&q6v5_wcss>;
 			qcom,bdf-addr = <0x8b240000 0x8b240000 0x8b240000
 					 0x0 0x0 0x0>;
-			qcom,caldb-addr = <0x8d300000 0x8d300000 0x0
+		#ifdef __IPQ_MEM_PROFILE_512_MB__
+			qcom,caldb-addr = <0x8cf00000 0x8cf00000 0x0
 					   0x0 0x0 0x0>;
+		#else
+			qcom,caldb-addr = <0x8d100000 0x8d100000 0x0
+					   0x0 0x0 0x0>;
+		#endif
 			qcom,caldb-size = <0x600000>;
 			interrupts = <0 0 0>,
 				<0 0 0>,
@@ -2538,12 +2568,9 @@
 			qcom,smem-state-names = "shutdown",
 						"stop",
 						"spawn";
-#if defined(__RPROC_DISABLE_MPD_SUPPORT__)
+#ifndef __IPQ_MEM_PROFILE_256_MB__
 			dump-region = <&q6_ipq5424_data>,
-					<&m3_dump>,
-					<&q6_etr_region>,
-					<&q6_ipq5424_caldb>,
-					<&mlo_global_mem0>;
+				      <&mlo_global_mem0>;
 #endif
 			status = "disabled";
 		};
@@ -2558,52 +2585,52 @@
 			interrupt-bmap = <0x100512>;
 			node_id = <0>;
 		#ifdef __IPQ_MEM_PROFILE_512_MB__
-			/* qcn9224 tgt-mem-mode=1 layout - 37MB
+			/* qcn9224 tgt-mem-mode=1 layout - 27MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x8d900000  |   20MB  |
+			 * | HREMOTE |  0x8d500000  |   13MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x8ed00000  |   8MB   |
+			 * |  Caldb  |  0x8e200000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x8f500000  |   1MB   |
+			 * | M3 Dump |  0x8ea00000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x8f600000  |   1MB   |
+			 * |   ETR   |  0x8eb00000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x8f700000  |   7MB   |
+			 * |Pageable |  0x8ec00000  |   4MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x8d900000>;
-			caldb-addr = <0x8ed00000>;
-			m3-dump-addr = <0x8f500000>;
-			etr-addr = <0x8f600000>;
-			pageable-addr = <0x8f700000>;
-			hremote-size = <0x1400000>;
-			pageable-size = <0x700000>;
+			base-addr = <0x8d500000>;
+			caldb-addr = <0x8e200000>;
+			m3-dump-addr = <0x8ea00000>;
+			etr-addr = <0x8eb00000>;
+			pageable-addr = <0x8ec00000>;
+			hremote-size = <0xD00000>;
+			pageable-size = <0x400000>;
 			tgt-mem-mode = <0x1>;
 		#elif !defined(__IPQ_MEM_PROFILE_256_MB__)
-			/* qcn9224 tgt-mem-mode=0 layout - 50MB
+			/* qcn9224 tgt-mem-mode=0 layout - 36MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x8d900000  |   28MB  |
+			 * | HREMOTE |  0x8d700000  |   17MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x8f500000  |   8MB   |
+			 * |  Caldb  |  0x8e800000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x8fd00000  |   1MB   |
+			 * | M3 Dump |  0x8f000000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x8fe00000  |   1MB   |
+			 * |   ETR   |  0x8f100000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x8ff00000  |  12MB   |
+			 * |Pageable |  0x8f200000  |   9MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x8d900000>;
-			caldb-addr = <0x8f500000>;
-			m3-dump-addr = <0x8fd00000>;
-			etr-addr = <0x8fe00000>;
-			pageable-addr = <0x8ff00000>;
-			hremote-size = <0x1c00000>;
-			pageable-size = <0xc00000>;
+			base-addr = <0x8d700000>;
+			caldb-addr = <0x8e800000>;
+			m3-dump-addr = <0x8f000000>;
+			etr-addr = <0x8f100000>;
+			pageable-addr = <0x8f200000>;
+			hremote-size = <0x1100000>;
+			pageable-size = <0x900000>;
 			tgt-mem-mode = <0x0>;
 		#endif
 			caldb-size = <0x800000>;
@@ -2837,52 +2864,52 @@
 			interrupt-bmap = <0x100512>;
 			node_id = <1>;
 		#ifdef __IPQ_MEM_PROFILE_512_MB__
-			/* qcn9224 tgt-mem-mode=1 layout - 37MB
+			/* qcn9224 tgt-mem-mode=1 layout - 27MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x8fe00000  |   20MB  |
+			 * | HREMOTE |  0x8f000000  |   13MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x91200000  |   8MB   |
+			 * |  Caldb  |  0x8fd00000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x91a00000  |   1MB   |
+			 * | M3 Dump |  0x90500000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x91b00000  |   1MB   |
+			 * |   ETR   |  0x90600000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x91c00000  |   7MB   |
+			 * |Pageable |  0x90700000  |   4MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x8fe00000>;
-			caldb-addr = <0x91200000>;
-			m3-dump-addr = <0x91a00000>;
-			etr-addr = <0x91b00000>;
-			pageable-addr = <0x91c00000>;
-			hremote-size = <0x1400000>;
-			pageable-size = <0x700000>;
+			base-addr = <0x8f000000>;
+			caldb-addr = <0x8fd00000>;
+			m3-dump-addr = <0x90500000>;
+			etr-addr = <0x90600000>;
+			pageable-addr = <0x90700000>;
+			hremote-size = <0xD00000>;
+			pageable-size = <0x400000>;
 			tgt-mem-mode = <0x1>;
 		#elif !defined(__IPQ_MEM_PROFILE_256_MB__)
-			/* qcn9224 tgt-mem-mode=0 layout - 50MB
+			/* qcn9224 tgt-mem-mode=0 layout - 36MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x90b00000  |   28MB  |
+			 * | HREMOTE |  0x8fb00000  |   17MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x92700000  |   8MB   |
+			 * |  Caldb  |  0x90c00000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x92f00000  |   1MB   |
+			 * | M3 Dump |  0x91400000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x93000000  |   1MB   |
+			 * |   ETR   |  0x91500000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x93100000  |  12MB   |
+			 * |Pageable |  0x91600000  |   9MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x90b00000>;
-			caldb-addr = <0x92700000>;
-			m3-dump-addr = <0x92f00000>;
-			etr-addr = <0x93000000>;
-			pageable-addr = <0x93100000>;
-			hremote-size = <0x1c00000>;
-			pageable-size = <0xc00000>;
+			base-addr = <0x8fb00000>;
+			caldb-addr = <0x90c00000>;
+			m3-dump-addr = <0x91400000>;
+			etr-addr = <0x91500000>;
+			pageable-addr = <0x91600000>;
+			hremote-size = <0x1100000>;
+			pageable-size = <0x900000>;
 			tgt-mem-mode = <0x0>;
 		#endif
 			caldb-size = <0x800000>;
@@ -3116,52 +3143,52 @@
 			interrupt-bmap = <0x100512>;
 			node_id = <2>;
 		#ifdef __IPQ_MEM_PROFILE_512_MB__
-			/* qcn9224 tgt-mem-mode=1 layout - 37MB
+			/* qcn9224 tgt-mem-mode=1 layout - 27MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x92300000  |   20MB  |
+			 * | HREMOTE |  0x90b00000  |   13MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x93700000  |   8MB   |
+			 * |  Caldb  |  0x91800000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x93f00000  |   1MB   |
+			 * | M3 Dump |  0x92000000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x94000000  |   1MB   |
+			 * |   ETR   |  0x92100000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x94100000  |   7MB   |
+			 * |Pageable |  0x92200000  |   4MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x92300000>;
-			caldb-addr = <0x93700000>;
-			m3-dump-addr = <0x93f00000>;
-			etr-addr = <0x94000000>;
-			pageable-addr = <0x94100000>;
-			hremote-size = <0x1400000>;
-			pageable-size = <0x700000>;
+			base-addr = <0x90b00000>;
+			caldb-addr = <0x91800000>;
+			m3-dump-addr = <0x92000000>;
+			etr-addr = <0x92100000>;
+			pageable-addr = <0x92200000>;
+			hremote-size = <0xD00000>;
+			pageable-size = <0x400000>;
 			tgt-mem-mode = <0x1>;
 		#elif !defined(__IPQ_MEM_PROFILE_256_MB__)
-			/* qcn9224 tgt-mem-mode=0 layout - 50MB
+			/* qcn9224 tgt-mem-mode=0 layout - 36MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x93d00000  |   28MB  |
+			 * | HREMOTE |  0x91f00000  |   17MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x95900000  |   8MB   |
+			 * |  Caldb  |  0x93000000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x96100000  |   1MB   |
+			 * | M3 Dump |  0x93800000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x96200000  |   1MB   |
+			 * |   ETR   |  0x93900000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x96300000  |  12MB   |
+			 * |Pageable |  0x93a00000  |   9MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x93d00000>;
-			caldb-addr = <0x95900000>;
-			m3-dump-addr = <0x96100000>;
-			etr-addr = <0x96200000>;
-			pageable-addr = <0x96300000>;
-			hremote-size = <0x1c00000>;
-			pageable-size = <0xc00000>;
+			base-addr = <0x91f00000>;
+			caldb-addr = <0x93000000>;
+			m3-dump-addr = <0x93800000>;
+			etr-addr = <0x93900000>;
+			pageable-addr = <0x93a00000>;
+			hremote-size = <0x1100000>;
+			pageable-size = <0x900000>;
 			tgt-mem-mode = <0x0>;
 		#endif
 			caldb-size = <0x800000>;
@@ -3395,52 +3422,52 @@
 			interrupt-bmap = <0x100512>;
 			node_id = <3>;
 		#ifdef __IPQ_MEM_PROFILE_512_MB__
-			/* qcn9224 tgt-mem-mode=1 layout - 50MB
+			/* qcn9224 tgt-mem-mode=1 layout - 27MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x94800000  |   20MB  |
+			 * | HREMOTE |  0x92600000  |   13MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x95c00000  |   8MB   |
+			 * |  Caldb  |  0x93300000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x96400000  |   1MB   |
+			 * | M3 Dump |  0x93b00000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x96500000  |   1MB   |
+			 * |   ETR   |  0x93c00000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x96600000  |   7MB   |
+			 * |Pageable |  0x93d00000  |   4MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x94800000>;
-			caldb-addr = <0x95c00000>;
-			m3-dump-addr = <0x96400000>;
-			etr-addr = <0x96500000>;
-			pageable-addr = <0x96600000>;
-			hremote-size = <0x1400000>;
-			pageable-size = <0x700000>;
+			base-addr = <0x92600000>;
+			caldb-addr = <0x93300000>;
+			m3-dump-addr = <0x93b00000>;
+			etr-addr = <0x93c00000>;
+			pageable-addr = <0x93d00000>;
+			hremote-size = <0xD00000>;
+			pageable-size = <0x400000>;
 			tgt-mem-mode = <0x1>;
 		#elif !defined(__IPQ_MEM_PROFILE_256_MB__)
-			/* qcn9224 tgt-mem-mode=0 layout - 50MB
+			/* qcn9224 tgt-mem-mode=0 layout - 36MB
 			 * +=========+==============+=========+
 			 * |  Region | Start Offset |   Size  |
 			 * +---------+--------------+---------+
-			 * | HREMOTE |  0x96f00000  |   28MB  |
+			 * | HREMOTE |  0x94300000  |   17MB  |
 			 * +---------+--------------+---------+
-			 * |  Caldb  |  0x98b00000  |   8MB   |
+			 * |  Caldb  |  0x95400000  |   8MB   |
 			 * +---------+--------------+---------+
-			 * | M3 Dump |  0x99300000  |   1MB   |
+			 * | M3 Dump |  0x95c00000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |   ETR   |  0x99400000  |   1MB   |
+			 * |   ETR   |  0x95d00000  |   1MB   |
 			 * +---------+--------------+---------+
-			 * |Pageable |  0x99500000  |  12MB   |
+			 * |Pageable |  0x95e00000  |   9MB   |
 			 * +==================================+
 			 */
-			base-addr = <0x96f00000>;
-			caldb-addr = <0x98b00000>;
-			m3-dump-addr = <0x99300000>;
-			etr-addr = <0x99400000>;
-			pageable-addr = <0x99500000>;
-			hremote-size = <0x1c00000>;
-			pageable-size = <0xc00000>;
+			base-addr = <0x94300000>;
+			caldb-addr = <0x95400000>;
+			m3-dump-addr = <0x95c00000>;
+			etr-addr = <0x95d00000>;
+			pageable-addr = <0x95e00000>;
+			hremote-size = <0x1100000>;
+			pageable-size = <0x900000>;
 			tgt-mem-mode = <0x0>;
 		#endif
 			caldb-size = <0x800000>;
@@ -4283,6 +4310,28 @@
 	qcom,test@0 {
 		compatible = "qcom,testmhi";
 		qcom,wlan-ramdump-dynamic = <0x600000>;
+	};
+
+	qcom_test_userpd1: userpd1 {
+		compatible = "qcom,ipq5424-q6v5-upd";
+		qcom,rproc = <&q6v5_wcss>;
+		firmware = "IPQ5424/q6_fw1.mdt";
+		m3_firmware = "IPQ5424/iu_fw.mdt";
+		interrupts-extended = <&wcss_smp2p_in 8 0>,
+				      <&wcss_smp2p_in 9 0>,
+				      <&wcss_smp2p_in 12 0>,
+				      <&wcss_smp2p_in 11 0>;
+		interrupt-names = "fatal",
+				  "ready",
+				  "spawn-ack",
+				  "stop-ack";
+		qcom,smem-states = <&wcss_smp2p_out 8>,
+				   <&wcss_smp2p_out 9>,
+				   <&wcss_smp2p_out 10>;
+		qcom,smem-state-names = "shutdown",
+					"stop",
+					"spawn";
+		status = "okay";
 	};
 
 	wcss: wcss-smp2p {

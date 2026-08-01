@@ -13,8 +13,9 @@
 #include <linux/mod_devicetable.h>
 #include <crypto/scatterwalk.h>
 #include <linux/err.h>
-#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/dma-mapping.h>
+#include <linux/seccrypt_ops.h>
+#include <linux/qcom_seccrypt_tee.h>
 
 #define SEC_MAX_KEY_SIZE	64
 /* Cipher algorithm */
@@ -32,21 +33,6 @@
 #define MODE_ECB	0
 #define MODE_CTR	2
 
-struct sec_config_key_sec {
-	uint32_t keylen;
-}__attribute__((packed));
-
-struct secure_nand_aes_cmd {
-	u64 direction;
-	u64 mode;
-	u64 *iv_buf;
-	u64 iv_size;
-	u64 *req_buf;
-	u64 reqlen;
-	u64 *rsp_buf;
-	u64 rsplen;
-};
-
 struct sec_cipher_ctx {
 	u8 enc_key[SEC_MAX_KEY_SIZE];
 	unsigned int enc_keylen;
@@ -54,7 +40,8 @@ struct sec_cipher_ctx {
 };
 
 struct sec_crypt_device {
-	struct secure_nand_aes_cmd *cptr;
+	struct secure_nand_aes_cmd_tee *cptr_tee;
+	struct secure_nand_aes_cmd_scm *cptr_scm;
 	struct device *dev;
 	struct kobject kobj;
 	struct kobject *kobj_parent;
@@ -123,7 +110,7 @@ static int seccrypt_setkey_sec(unsigned int keylen)
 	struct sec_config_key_sec key;
 
 	key.keylen = keylen;
-	return qti_set_qcekey_sec(&key, sizeof(struct sec_config_key_sec));
+	return qcom_seccrypt_set_key(&key, sizeof(struct sec_config_key_sec));
 }
 
 static inline struct skcipher_alg *__crypto_skcipher_alg(
@@ -195,7 +182,8 @@ static int seccrypt_tz(struct skcipher_request *req,
 			struct sec_alg_template *tmpl, int encrypt)
 {
 	struct sec_crypt_device *sec = tmpl->sec;
-	struct secure_nand_aes_cmd *cptr = sec->cptr;
+	struct secure_nand_aes_cmd_tee *cptr_tee = sec->cptr_tee;
+	struct secure_nand_aes_cmd_scm *cptr_scm = sec->cptr_scm;
 	struct device *dev;
 	struct skcipher_walk walk;
 	int err = 0, ivsize = 0, reqlen = 0, flag = 0;
@@ -213,57 +201,93 @@ static int seccrypt_tz(struct skcipher_request *req,
 	iv_buf = walk.iv;
 	reqlen = walk.total;
 
-	if (src) {
-		phy_src = dma_map_single(dev, src, reqlen, DMA_TO_DEVICE);
-		if (dma_mapping_error(dev, phy_src)) {
-			dev_err(dev, "failed to DMA MAP phy_src buffer\n");
-			return -EIO;
+	/* OP-TEE backend - does not require DMA mapping */
+	if (cptr_tee) {
+		cptr_tee->direction = encrypt;
+		if (IS_CBC(flag))
+			cptr_tee->mode = MODE_CBC;
+		else if (IS_ECB(flag))
+			cptr_tee->mode = MODE_ECB;
+		else if (IS_CTR(flag))
+			cptr_tee->mode = MODE_CTR;
+		cptr_tee->iv_buf_virt = iv_buf;
+		cptr_tee->iv_buf = (u64 *)virt_to_phys(iv_buf);
+		cptr_tee->req_buf_virt = src;
+		cptr_tee->req_buf = (u64 *)virt_to_phys(src);
+		cptr_tee->rsp_buf_virt = dst;
+		cptr_tee->rsp_buf = (u64 *)virt_to_phys(dst);
+		cptr_tee->iv_size = AES_BLOCK_SIZE;
+		cptr_tee->reqlen = reqlen;
+		cptr_tee->rsplen = reqlen;
+		err = qcom_seccrypt_crypt(cptr_tee, sizeof(struct secure_nand_aes_cmd_tee));
+
+		if (err)
+			dev_err(dev, "TEE backend call failed: %d\n", err);
+
+		goto out_unlock;
+	}
+
+	/* SCM backend - requires DMA mapping */
+	if (cptr_scm) {
+		if (src) {
+			phy_src = dma_map_single(dev, src, reqlen, DMA_TO_DEVICE);
+			if (dma_mapping_error(dev, phy_src)) {
+				dev_err(dev, "failed to DMA MAP phy_src buffer\n");
+				err = -EIO;
+				goto out_unlock;
+			}
 		}
-	}
 
-	if (dst) {
-		phy_dst = dma_map_single(dev, dst, reqlen, DMA_FROM_DEVICE);
-		if (dma_mapping_error(dev, phy_dst)) {
-			dev_err(dev, "failed to DMA MAP phy_dst buffer\n");
-			return -EIO;
+		if (dst) {
+			phy_dst = dma_map_single(dev, dst, reqlen, DMA_FROM_DEVICE);
+			if (dma_mapping_error(dev, phy_dst)) {
+				dev_err(dev, "failed to DMA MAP phy_dst buffer\n");
+				err = -EIO;
+				goto out_unmap_src;
+			}
 		}
-	}
 
-	if (iv_buf) {
-		phy_iv = dma_map_single(dev, iv_buf, AES_BLOCK_SIZE, DMA_TO_DEVICE);
-		if (dma_mapping_error(dev, phy_iv)) {
-			dev_err(dev, "failed to DMA MAP phy_iv buffer\n");
-			return -EIO;
+		if (iv_buf) {
+			phy_iv = dma_map_single(dev, iv_buf, AES_BLOCK_SIZE, DMA_TO_DEVICE);
+			if (dma_mapping_error(dev, phy_iv)) {
+				dev_err(dev, "failed to DMA MAP phy_iv buffer\n");
+				err = -EIO;
+				goto out_unmap_dst;
+			}
 		}
+
+		/* Fill the structure to pass to TZ */
+		cptr_scm->direction = encrypt;
+		if (IS_CBC(flag))
+			cptr_scm->mode = MODE_CBC;
+		else if (IS_ECB(flag))
+			cptr_scm->mode = MODE_ECB;
+		else if (IS_CTR(flag))
+			cptr_scm->mode = MODE_CTR;
+		cptr_scm->iv_buf = (u64 *)phy_iv;
+		cptr_scm->req_buf = (u64 *)phy_src;
+		cptr_scm->rsp_buf = (u64 *)phy_dst;
+		cptr_scm->iv_size = AES_BLOCK_SIZE;
+		cptr_scm->reqlen = reqlen;
+		cptr_scm->rsplen = reqlen;
+		err = qcom_seccrypt_crypt(cptr_scm, sizeof(struct secure_nand_aes_cmd_scm));
+
+		if (err)
+			dev_err(dev, "SCM backend call failed: %d\n", err);
+
+		if (phy_iv)
+			dma_unmap_single(dev, phy_iv, AES_BLOCK_SIZE, DMA_TO_DEVICE);
+
+out_unmap_dst:
+		if (phy_dst)
+			dma_unmap_single(dev, phy_dst, reqlen, DMA_FROM_DEVICE);
+
+out_unmap_src:
+		if (phy_src)
+			dma_unmap_single(dev, phy_src, reqlen, DMA_TO_DEVICE);
 	}
 
-	/* Fill the structure to pass to TZ */
-	cptr->direction = encrypt;
-	if (IS_CBC(flag))
-		cptr->mode = MODE_CBC;
-	else if (IS_ECB(flag))
-		cptr->mode = MODE_ECB;
-	else if (IS_CTR(flag))
-		cptr->mode = MODE_CTR;
-	cptr->iv_buf = (u64 *)phy_iv;
-	cptr->iv_size = AES_BLOCK_SIZE;
-	cptr->req_buf = (u64 *)phy_src;
-	cptr->reqlen = reqlen;
-	cptr->rsp_buf = (u64 *)phy_dst;
-	cptr->rsplen = reqlen;
-
-	err = qti_sec_crypt(cptr, sizeof(struct secure_nand_aes_cmd));
-	if (err) {
-		dev_err(dev, "enc|dec smc call failed :%d\n", err);
-	}
-
-	if (phy_src)
-		dma_unmap_single(dev, phy_src, reqlen, DMA_TO_DEVICE);
-	if (phy_dst)
-		dma_unmap_single(dev, phy_dst, reqlen, DMA_FROM_DEVICE);
-	if (phy_iv)
-		dma_unmap_single(dev, phy_iv, AES_BLOCK_SIZE, DMA_TO_DEVICE);
-
+out_unlock:
 	err = skcipher_walk_done(&walk, 0);
 
 	mutex_unlock(&seccrypt_spinlock);
@@ -517,7 +541,7 @@ static ssize_t tz_fallback_store(struct kobject *kobj,
 	if (use_fixed_key == 1) {
 		sec->fallback_tz = true;
 	} else {
-		if (qti_seccrypt_clearkey() < 0)
+		if (qcom_seccrypt_clear_key() < 0)
 			pr_err("error in clearing key.\n");
 		sec->fallback_tz = false;
 	}
@@ -574,6 +598,7 @@ static int seccrypt_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct sec_crypt_device *sec;
 	int ret, i;
+	const char *backend = qcom_seccrypt_get_backend_name();
 
 	sec = devm_kzalloc(dev, sizeof(*sec), GFP_KERNEL);
 	if (!sec) {
@@ -584,10 +609,21 @@ static int seccrypt_probe(struct platform_device *pdev)
 	sec->dev = dev;
 	platform_set_drvdata(pdev, sec);
 
-	sec->cptr = devm_kzalloc(dev, sizeof(struct secure_nand_aes_cmd), GFP_KERNEL);
-	if (!sec->cptr) {
-		pr_err("%s : Error in allocating memory\n",__func__);
-		return -ENOMEM;
+	if (!backend)
+		return dev_err_probe(dev, -EPROBE_DEFER, "Backend not registerd yet, deferring probe.\n");
+
+	/* Allocate TEE struct ONLY if TEE backend is active */
+	if (!strcmp(backend, "qcom-seccrypt-tee")) {
+		sec->cptr_tee = devm_kzalloc(dev, sizeof(struct secure_nand_aes_cmd_tee), GFP_KERNEL);
+		if (!sec->cptr_tee)
+			return dev_err_probe(dev, -ENOMEM, "Error allocating cptr_tee\n");
+	}
+
+	/* Allocate SCM struct ONLY if SCM backend is active */
+	if (!strcmp(backend, "qcom-seccrypt-scm")) {
+		sec->cptr_scm = devm_kzalloc(dev, sizeof(struct secure_nand_aes_cmd_scm), GFP_KERNEL);
+		if (!sec->cptr_scm)
+			return dev_err_probe(dev, -ENOMEM, "Error allocating cptr_scm\n");
 	}
 
 	if (device_property_read_bool(dev, "seccrypt,fallback_tz"))

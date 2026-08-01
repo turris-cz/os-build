@@ -112,22 +112,7 @@
 
 		q6_qcn9160_data_1: q6_qcn9160_data_1@4e400000 {
 			no-map;
-			reg = <0x0 0x4e400000 0x0 0xe00000>;
-		};
-
-		m3_dump_qcn9160_1: m3_dump_qcn9160_1@4f200000 {
-			no-map;
-			reg = <0x0 0x4f200000 0x0 0x100000>;
-		};
-
-		q6_qcn9160_etr_1: q6_qcn9160_etr_1@4f300000 {
-			no-map;
-			reg = <0x0 0x4f300000 0x0 0x100000>;
-		};
-
-		q6_qcn9160_caldb_1: q6_qcn9160_caldb_1@4f400000 {
-			no-map;
-			reg = <0x0 0x4f400000 0x0 0x500000>;
+			reg = <0x0 0x4e400000 0x0 0x1500000>;
 		};
 
 		mlo_global_mem0: mlo_global_mem_0@4f900000 {
@@ -137,7 +122,7 @@
 
 		qcn9224_pcie1: qcn9224_pcie1@50b00000 {
 			no-map;
-			reg = <0x0 0x50B00000 0x0 0x03200000>;
+			reg = <0x0 0x50B00000 0x0 0x02400000>;
 		};
 
 		mhi_region1: dma_pool1@1 {
@@ -158,7 +143,7 @@
 
 	chosen {
 		stdout-path = "serial0";
-		bootargs-append = " clk_ignore_unused";
+		bootargs-append = " clk_ignore_unused pcie_pme=nomsi";
 	};
 
 	soc@0 {
@@ -288,6 +273,11 @@
 							switch_handle = <&switch1>;
 							switch_cpu_port = <0>;
 						};
+						fixed-link {
+							speed = <2500>;
+							full-duplex;
+							pause;
+						};
 					};
 					port@1 {
 						port_id = <2>;
@@ -383,7 +373,6 @@
 			reg = <0x3a500000 0x4000>;
 			qcom,mactype = <1>;
 			local-mac-address = [000000000000];
-			phy-mode = "sgmii";
 			qcom,mht-dev = <1>;
 		};
 
@@ -501,9 +490,6 @@
 							"stop",
 							"spawn";
 				memory-region = <&q6_qcn9160_data_1>,
-						<&m3_dump_qcn9160_1>,
-						<&q6_qcn9160_etr_1>,
-						<&q6_qcn9160_caldb_1>,
 						<&mlo_global_mem0>;
 				status = "ok";
 			};
@@ -590,6 +576,12 @@
 			memory-region = <&qcn9224_pcie1>, <&mhi_region1>;
 			qcom,early_cal_enabled = "supported";
 			qcom,caldata_offset = <0x26800>;
+#ifdef __IPQ_MEM_PROFILE_512_MB__
+			qcom,caldb_offset = <0xD00000>;
+#else
+			qcom,caldb_offset = <0x1100000>;
+#endif
+			qcom,caldb_size = <0x800000>;
 			qcom,board_id = <0x16>;
 			qcom,wsi = <&wsi>;
 			qcom,wsi_index = <1>;
@@ -679,7 +671,6 @@
 		function = "gpio";
 		drive-strength = <8>;
 		bias-pull-up;
-		output-low;
 	};
 
 	sfp_pins: sfp-state {
@@ -712,6 +703,10 @@
 	};
 };
 
+&qcom_test_userpd2 {
+	status = "okay";
+};
+
 &hs_m31phy_0 {
 	status = "okay";
 };
@@ -724,8 +719,7 @@
 
 &wifi0 {
 	qcom,multipd_arch;
-	qcom,rproc = <&q6_wcss_pd1>;
-	qcom,rproc_rpd = <&q6v5_wcss>;
+	qcom,rproc = <&q6v5_wcss>;
 	qcom,userpd-subsys-name = "q6v5_wcss_userpd1";
 	qcom,board_id = <0x12>;
 	qcom,bdf-addr = <0x4be00000 0x4be00000 0x4be00000 0x0 0x0 0x0>;
@@ -738,46 +732,62 @@
 };
 
 &wifi4 {
-	/* qcn9224 tgt-mem-mode=0 layout - 50MB
+	/* qcn9224 tgt-mem-mode=0 layout - 36MB
 	 * +=========+==============+=========+
 	 * |  Region | Start Offset |   Size  |
 	 * +---------+--------------+---------+
-	 * | HREMOTE |  0x50B00000  |   28MB  |
+	 * | HREMOTE |  0x50B00000  |   17MB  |
 	 * +---------+--------------+---------+
-	 * | M3 Dump |  0x52700000  |   1MB   |
+	 * |  Caldb  |  0x51C00000  |   8MB   |
 	 * +---------+--------------+---------+
-	 * |   ETR   |  0x52800000  |   1MB   |
+	 * | M3 Dump |  0x52400000  |   1MB   |
 	 * +---------+--------------+---------+
-	 * |  Caldb  |  0x52900000  |   8MB   |
+	 * |   ETR   |  0x52500000  |   1MB   |
 	 * +---------+--------------+---------+
-	 * |Pageable |  0x53100000  |  12MB   |
+	 * |Pageable |  0x52600000  |   9MB   |
 	 * +==================================+
 	 */
 	hremote_node = <&qcn9224_pcie1>;
 	base-addr = <0x50B00000>;
-	m3-dump-addr = <0x52700000>;
-	etr-addr = <0x52800000>;
-	caldb-addr = <0x52900000>;
-	pageable-addr = <0x53100000>;
-	hremote-size = <0x1C00000>;
-	pageable-size = <0xC00000>;
+	caldb-addr = <0x51C00000>;
+	m3-dump-addr = <0x52400000>;
+	etr-addr = <0x52500000>;
+	pageable-addr = <0x52600000>;
+	hremote-size = <0x1100000>;
+	pageable-size = <0x900000>;
 	board_id = <0x04>;
 	status = "ok";
 };
 
 &wifi5 {
 	qcom,multipd_arch;
+	compatible = "qcom,qcn9160-wifi";
+	firmware = "IPQ5332/q6_fw2.mdt";
+	m3_firmware = "qcn9160/m3_fw.mdt";
 	qcom,userpd-subsys-name = "q6v5_wcss_userpd2";
-	qcom,rproc = <&q6_wcss_pd2>;
+	qcom,rproc = <&q6v5_wcss>;
 	qcom,tgt-mem-mode = <0>;
 	qcom,board_id = <0x101>;
-	qcom,bdf-addr = <0x4e400000 0x4e400000 0x4e400000
-			 0x0 0x0 0x0>;
-	qcom,caldb-addr = <0x4f400000 0x4f400000 0x4f400000
-			   0x0 0x0 0x0>;
-	qcom,caldb-size = <0x500000>;
-	m3-dump-addr = <0x4f200000>;
 	qcom,pci_slot_id = <0>;
-	memory-region = <&q6_qcn9160_data_1>;
+	memory-region = <&q6_qcn9160_data_1>,
+			<&q6_mem_regions>,
+			<&mlo_global_mem0>;
+	memory-region-names = "host-ddr-mem",
+			"q6-region",
+			"mlo-global-mem";
+	interrupts-extended = <&wcss_smp2p_in 16 0>,
+			<&wcss_smp2p_in 17 0>,
+			<&wcss_smp2p_in 20 0>,
+			<&wcss_smp2p_in 19 0>;
+	interrupt-names = "fatal",
+			"ready",
+			"spawn",
+			"stop-ack";
+	qcom,smem-states = <&wcss_smp2p_out 16>,
+			<&wcss_smp2p_out 17>,
+			<&wcss_smp2p_out 18>;
+	qcom,smem-state-names = "shutdown",
+			"stop",
+			"spawn";
 	status = "ok";
 };
