@@ -3,12 +3,12 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=qca-nss-drv
 PKG_RELEASE:=1
-PKG_VERSION:=1.0.r29
+PKG_VERSION:=1.0.r40
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/nss-drv.git
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
-PKG_MIRROR_HASH:=e800f6f5c3318a0d93e8a3d308210517e54ad6258ba135c637b8783b306b09cf
+PKG_SOURCE_VERSION:=d7ef98b1d3d31346981d3a1abff5152a206374af
+PKG_MIRROR_HASH:=skip
 
 include $(INCLUDE_DIR)/package.mk
 

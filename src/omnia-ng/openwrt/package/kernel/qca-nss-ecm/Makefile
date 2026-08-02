@@ -3,12 +3,12 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=qca-nss-ecm
 PKG_RELEASE:=1
-PKG_VERSION:=1.0.r29
+PKG_VERSION:=1.0.r40
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/qca-nss-ecm.git
-PKG_MIRROR_HASH:=68abd77147aac23d5b38c03239e1a91e1c3b9ef7aade4e66710b02d84e114a1b
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
+PKG_MIRROR_HASH:=850bd753b94f217bd4e6424d81a8a1434138b03661d0299f3a97184a3c64c18b
+PKG_SOURCE_VERSION:=b6af8ffbd52b0dedc68f3fb4c04a714d1df77b96
 
 include $(INCLUDE_DIR)/package.mk
 

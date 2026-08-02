@@ -3,11 +3,12 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=qca-nss-crypto
 PKG_RELEASE:=1
-PKG_VERSION:=1.0.r26
+PKG_VERSION:=1.0.r40
 
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/nss-crypto.git
 PKG_SOURCE_PROTO:=git
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
+PKG_SOURCE_VERSION:=1d5e0381254dcc4dc06ee823977f7f2d81fec981
+PKG_MIRROR_HASH:=skip
 
 PKG_BUILD_DEPENDS :=
 MAKE_OPTS:=
