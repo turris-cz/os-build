@@ -21,7 +21,7 @@ define KernelPackage/qca-ssdk
   CATEGORY:=Kernel modules
   SUBMENU:=Network Devices
   TITLE:=Qualcom SSDK switch driver
-  DEPENDS:=@(TARGET_ipq95xx) +kmod-qca-nss-phy
+  DEPENDS:=@(TARGET_ipq95xx) +kmod-qca-nss-phy +kmod-qca8k-cc +kmod-qca8084
   FILES:=$(PKG_BUILD_DIR)/mk/qca-ssdk.ko
   AUTOLOAD:=$(call AutoLoad,30,qca-ssdk)
 endef

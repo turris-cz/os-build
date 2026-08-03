@@ -57,10 +57,6 @@ else ifeq ($(CONFIG_KERNEL_IPQ_MEM_PROFILE),512)
 EXTRA_CFLAGS+= -DNSS_DP_MEM_PROFILE_MEDIUM
 endif
 
-ifeq ($(CONFIG_TARGET_ipq95xx), y)
-EXTRA_CFLAGS+= -DNSS_DP_POINT_OFFLOAD
-endif
-
 ifneq ($(CONFIG_DEFAULT_kmod-netstandby-eawtp-drv),)
 MAKE_OPTS+=CONFIG_QCA_NSS_DP_EAWTP=y
 endif
@@ -93,6 +89,7 @@ define KernelPackage/qca-nss-dp/install
 	$(INSTALL_BIN) ./files/edma_dump $(1)/usr/bin/edma_dump
 	$(INSTALL_BIN) ./files/edma_recover.sh $(1)/usr/bin/
 	$(INSTALL_BIN) ./files/edma_hang_inj.sh $(1)/usr/bin/
+	$(INSTALL_BIN) ./files/nss_cfg_$(hal_arch).ini $(1)/etc/config/nss_cfg.ini
 endef
 endif
 
