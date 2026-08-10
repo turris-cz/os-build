@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=turris-omnia-ng-wifi-firmware
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -37,6 +37,7 @@ define Package/turris-omnia-ng-wifi-firmware/install
 		./files/qcn9224/amss.bin \
 		./files/qcn9224/amss_dualmac.bin \
 		./files/qcn9224/board-2.bin \
+		./files/qcn9224/fw_ini_cfg.bin \
 		./files/qcn9224/m3.bin \
 		./files/qcn9224/qdss_trace_config.bin \
 		./files/qcn9224/regdb.bin \
