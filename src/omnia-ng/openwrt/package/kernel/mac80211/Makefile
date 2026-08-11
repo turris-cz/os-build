@@ -39,7 +39,7 @@ ifeq ($(CONFIG_TARGET_sdx85),y)
 else ifeq ($(CONFIG_USE_PRPLMESH_WHM),y)
 	EXTERNAL_HOSTAP_FILE_DIR:=$(TOPDIR)/feed-qca/qca/feeds/wlan-hostapd/hostapd/
 else
-	EXTERNAL_HOSTAP_FILE_DIR:=$(TOPDIR)/qca/feeds/wlan-hostapd/hostapd/
+	EXTERNAL_HOSTAP_FILE_DIR:=$(TOPDIR)/package/network/services/hostapd/
 endif
 
 ifeq ($(CONFIG_TARGET_sdx85),y)
