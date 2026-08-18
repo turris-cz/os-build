@@ -75,7 +75,8 @@ static int domain_to_attach_num(u32 domain)
 static void register_domain_attach_num(u32 new_domain)
 {
 	struct domain_attach_node *new_node, *pos;
-	int next_attach_num = 1;
+	int attach_num;
+	bool inserted = false;
 
 	/* Check if domain already exists */
 	list_for_each_entry(pos, &domain_attach_list, list) {
@@ -93,14 +94,24 @@ static void register_domain_attach_num(u32 new_domain)
 	new_node->domain_num = new_domain;
 	INIT_LIST_HEAD(&new_node->list);
 
-	/* Calculate next attach_num based on current list size (discovery order) */
+	/* Find insertion point and insert in sorted order */
 	list_for_each_entry(pos, &domain_attach_list, list) {
-		next_attach_num++;
+		if (pos->domain_num > new_domain) {
+			list_add_tail(&new_node->list, &pos->list);
+			inserted = true;
+			break;
+		}
 	}
-	new_node->attach_num = next_attach_num;
 
-	/* Add at end to maintain discovery order */
-	list_add_tail(&new_node->list, &domain_attach_list);
+	/* If not inserted, add at end (largest domain) */
+	if (!inserted)
+		list_add_tail(&new_node->list, &domain_attach_list);
+
+	/* Reassign attach numbers based on position in sorted list */
+	attach_num = 1;
+	list_for_each_entry(pos, &domain_attach_list, list) {
+		pos->attach_num = attach_num++;
+	}
 }
 
 /* ===== QMI Element Info Arrays ===== */
@@ -2604,19 +2615,11 @@ static int load_dpr_image_for_client(struct tmelcom_qmi_client *client)
 		goto free_path;
 	}
 
-	ret = request_firmware_direct(&fw, firmware_path, &client->pdev->dev);
+	ret = request_firmware(&fw, firmware_path, &client->pdev->dev);
 	if (ret == 0) {
-		dev_info(&client->pdev->dev,
-			 "Found serial-specific DPR: %s\n", firmware_path);
-		goto load_image;
-	} else if (ret == -ENOENT) {
 		dev_dbg(&client->pdev->dev,
-			"Serial-specific DPR not found: %s (trying common fallback)\n",
-			firmware_path);
-	} else {
-		dev_err(&client->pdev->dev,
-			"Failed to load serial-specific DPR: %s (error %d)\n",
-			firmware_path, ret);
+			"Loaded serial-specific DPR: %s\n", firmware_path);
+		goto load_image;
 	}
 
 	/* Try 2: Load common file (DPR_COMMON.elf) as fallback */
@@ -2629,26 +2632,16 @@ static int load_dpr_image_for_client(struct tmelcom_qmi_client *client)
 		goto free_path;
 	}
 
-	ret = request_firmware_direct(&fw, firmware_path, &client->pdev->dev);
-	if (ret == 0) {
-		dev_info(&client->pdev->dev,
-			 "Found common DPR: %s\n", firmware_path);
-	} else if (ret == -ENOENT) {
-		dev_dbg(&client->pdev->dev,
-			"Common DPR not found: %s (no DPR image available)\n",
-			firmware_path);
-	} else {
-		dev_err(&client->pdev->dev,
-			"Failed to load common DPR: %s (error %d)\n",
-			firmware_path, ret);
+	ret = request_firmware(&fw, firmware_path, &client->pdev->dev);
+	if (ret) {
+		dev_warn(&client->pdev->dev,
+			 "No DPR image found (tried serial-specific and common): %d\n",
+			 ret);
 		goto free_path;
 	}
 
-	if (ret == -ENOENT) {
-		dev_warn(&client->pdev->dev,
-			 "DPR not found: no DPR image available\n");
-		goto free_path;
-	}
+	dev_dbg(&client->pdev->dev,
+		"Loaded common DPR: %s\n", firmware_path);
 
 load_image:
 	image_data = vzalloc(fw->size);

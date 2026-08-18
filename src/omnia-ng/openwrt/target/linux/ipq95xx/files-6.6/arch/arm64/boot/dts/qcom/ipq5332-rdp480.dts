@@ -68,7 +68,7 @@
 	 * |   MLO   |  0x51100000  |          18MB           |
 	 * +---------+--------------+-------------------------+
 	 * |         |              |                         |
-	 * |  WKK1   |  0x52300000  |          36MB           |
+	 * |  WKK1   |  0x52300000  |          50MB           |
 	 * |         |              |                         |
 	 * +---------+--------------+-------------------------+
 	 * |         |              |                         |
@@ -142,7 +142,22 @@
 
 		q6_qcn9160_data_2: q6_qcn9160_data_2@4FC00000 {
 			no-map;
-			reg = <0x0 0x4FC00000 0x0 0x1500000>;
+			reg = <0x0 0x4FC00000 0x0 0xe00000>;
+		};
+
+		m3_dump_qcn9160_2: m3_dump_qcn9160_2@50A00000 {
+			no-map;
+			reg = <0x0 0x50A00000 0x0 0x100000>;
+		};
+
+		q6_qcn9160_etr_2: q6_qcn9160_etr_2@50B00000 {
+			no-map;
+			reg = <0x0 0x50B00000 0x0 0x100000>;
+		};
+
+		q6_qcn9160_caldb_2: q6_qcn9160_caldb_2@50C00000 {
+			no-map;
+			reg = <0x0 0x50C00000 0x0 0x500000>;
 		};
 
 		mlo_global_mem0: mlo_global_mem_0@51100000 {
@@ -152,7 +167,7 @@
 
 		qcn9224_pcie1: qcn9224_pcie1@52300000 {
 			no-map;
-			reg = <0x0 0x52300000 0x0 0x02400000>;
+			reg = <0x0 0x52300000 0x0 0x03200000>;
 		};
 
 		mhi_region1: dma_pool1@1 {
@@ -172,7 +187,6 @@
 
 	chosen {
 		stdout-path = "serial0";
-		bootargs-append = " pcie_pme=nomsi";
 	};
 
 	soc@0 {
@@ -583,7 +597,10 @@
 				qcom,smem-state-names = "shutdown",
 							"stop",
 							"spawn";
-				memory-region = <&q6_qcn9160_data_2>;
+				memory-region = <&q6_qcn9160_data_2>,
+						<&m3_dump_qcn9160_2>,
+						<&q6_qcn9160_etr_2>,
+						<&q6_qcn9160_caldb_2>;
 				status = "ok";
 			};
 		};
@@ -846,7 +863,8 @@
 
 &wifi0 {
 	qcom,multipd_arch;
-	qcom,rproc = <&q6v5_wcss>;
+	qcom,rproc = <&q6_wcss_pd1>;
+	qcom,rproc_rpd = <&q6v5_wcss>;
 	qcom,userpd-subsys-name = "q6v5_wcss_userpd1";
 	qcom,tgt-mem-mode = <0>;
 	qcom,bdf-addr = <0x4C400000 0x4C400000 0x4C400000 0x0 0x0 0x0>;
@@ -900,24 +918,24 @@
 	 * +=========+==============+=========+
 	 * |  Region | Start Offset |   Size  |
 	 * +---------+--------------+---------+
-	 * | HREMOTE |  0x52300000  |   17MB  |
+	 * | HREMOTE |  0x52300000  |   28MB  |
 	 * +---------+--------------+---------+
-	 * |  Caldb  |  0x53400000  |   8MB   |
+	 * | M3 Dump |  0x53F00000  |   1MB   |
 	 * +---------+--------------+---------+
-	 * | M3 Dump |  0x53C00000  |   1MB   |
+	 * |   ETR   |  0x54000000  |   1MB   |
 	 * +---------+--------------+---------+
-	 * |   ETR   |  0x53D00000  |   1MB   |
+	 * |  Caldb  |  0x54100000  |   8MB   |
 	 * +---------+--------------+---------+
-	 * |Pageable |  0x53E00000  |   9MB   |
+	 * |Pageable |  0x54900000  |  12MB   |
 	 * +==================================+
 	 */
 	base-addr = <0x52300000>;
-	caldb-addr = <0x53400000>;
-	m3-dump-addr = <0x53C00000>;
-	etr-addr = <0x53D00000>;
-	pageable-addr = <0x53E00000>;
-	hremote-size = <0x1100000>;
-	pageable-size = <0x900000>;
+	m3-dump-addr = <0x53F00000>;
+	etr-addr = <0x54000000>;
+	caldb-addr = <0x54100000>;
+	pageable-addr = <0x54900000>;
+	hremote-size = <0x1C00000>;
+	pageable-size = <0xC00000>;
 	tgt-mem-mode = <0x0>;
 	node_id=<0x1>;
 	board_id = <0x15>;
@@ -926,33 +944,16 @@
 
 &wifi5 {
 	qcom,multipd_arch;
-	compatible = "qcom,qcn9160-wifi";
-	firmware = "IPQ5332/q6_fw3.mdt";
-	m3_firmware = "qcn9160/m3_fw.mdt";
 	qcom,userpd-subsys-name = "q6v5_wcss_userpd3";
-	qcom,rproc = <&q6v5_wcss>;
+	qcom,rproc = <&q6_wcss_pd3>;
 	qcom,tgt-mem-mode = <0>;
 	qcom,board_id = <0x101>;
-	memory-region = <&q6_qcn9160_data_2>,
-			<&q6_mem_regions>,
-			<&mlo_global_mem0>;
-	memory-region-names = "host-ddr-mem",
-			"q6-region",
-			"mlo-global-mem";
-	interrupts-extended = <&wcss_smp2p_in 24 0>,
-			<&wcss_smp2p_in 25 0>,
-			<&wcss_smp2p_in 28 0>,
-			<&wcss_smp2p_in 27 0>;
-	interrupt-names = "fatal",
-			"ready",
-			"spawn",
-			"stop-ack";
-	qcom,smem-states = <&wcss_smp2p_out 24>,
-			<&wcss_smp2p_out 25>,
-			<&wcss_smp2p_out 26>;
-	qcom,smem-state-names = "shutdown",
-			"stop",
-			"spawn";
+	qcom,bdf-addr = <0x4FC00000 0x4FC00000 0x4FC00000 0x0 0x0 0x0>;
+	qcom,caldb-addr = <0x50C00000 0x50C00000 0x50C00000 0x0 0x0 0x0>;
+	qcom,caldb-size = <0x500000>;
+	m3-dump-addr = <0x50A00000>;
+	mem-region = <&q6_qcn9160_data_2>;
+	memory-region = <&q6_qcn9160_data_2>;
 	qcom,pci_slot_id = <2>;
 	status = "ok";
 };

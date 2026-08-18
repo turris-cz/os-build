@@ -451,23 +451,6 @@ static void qce2204_port_bridge_leave(struct dsa_switch *ds, int port,
 {
 }
 
-static int qce2204_port_pre_bridge_flags(struct dsa_switch *ds, int port,
-					 struct switchdev_brport_flags flags,
-					 struct netlink_ext_ack *extack)
-{
-	if (flags.mask & ~BR_HAIRPIN_MODE)
-		return -EINVAL;
-
-	return 0;
-}
-
-static int qce2204_port_bridge_flags(struct dsa_switch *ds, int port,
-				     struct switchdev_brport_flags flags,
-				     struct netlink_ext_ack *extack)
-{
-	return 0;
-}
-
 static void qce2204_port_stp_state_set(struct dsa_switch *ds, int port, u8 state)
 {
 	struct qce2204_priv *priv = ds->priv;
@@ -571,8 +554,6 @@ static const struct dsa_switch_ops qce2204_switch_ops = {
 	.port_fdb_dump		= qce2204_port_fdb_dump,
 	.port_bridge_join	= qce2204_port_bridge_join,
 	.port_bridge_leave	= qce2204_port_bridge_leave,
-	.port_pre_bridge_flags	= qce2204_port_pre_bridge_flags,
-	.port_bridge_flags	= qce2204_port_bridge_flags,
 	.port_stp_state_set	= qce2204_port_stp_state_set,
 	.port_fast_age		= qce2204_port_fast_age,
 	.get_strings		= qce2204_get_strings,
@@ -683,14 +664,6 @@ static int qce2204_mdio_probe(struct mdio_device *mdiodev)
 		return ret;
 	}
 
-	/* Initialize regmap before reset so TDM depth config can use regmap_write */
-	priv->regmap = devm_regmap_init(dev, &qce2204_regmap_bus, priv, &qce2204_regmap_config);
-	if (IS_ERR(priv->regmap)) {
-		ret = PTR_ERR(priv->regmap);
-		dev_err(dev, "Failed to init regmap: %d\n", ret);
-		return ret;
-	}
-
 	ret = qce2204_init_switch_clocks_resets(priv);
 	if (ret) {
 		dev_err(dev, "Failed to init switch clocks/resets: %d\n", ret);
@@ -701,6 +674,13 @@ static int qce2204_mdio_probe(struct mdio_device *mdiodev)
 	ret = qce2204_init_port_clocks_resets(priv);
 	if (ret) {
 		dev_err(dev, "Failed to init port clocks/resets: %d\n", ret);
+		goto err_disable_clocks;
+	}
+
+	priv->regmap = devm_regmap_init(dev, &qce2204_regmap_bus, priv, &qce2204_regmap_config);
+	if (IS_ERR(priv->regmap)) {
+		ret = PTR_ERR(priv->regmap);
+		dev_err(dev, "Failed to init regmap: %d\n", ret);
 		goto err_disable_clocks;
 	}
 

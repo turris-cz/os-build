@@ -189,12 +189,4 @@
 #define GPLL2_OUT_MAIN						179
 #define GPLL4							180
 #define GPLL6							181
-#define GCC_REFGEN_CMN_UPHY_HCLK				182
-#define GCC_REFGEN_CMN_UPHY_CORE_CLK				183
-#define GCC_LPASS_AXIM_CLK_SRC					184
-#define GCC_LPASS_CORE_AXIM_CLK					185
-#define GCC_LPASS_SWAY_CLK					186
-#define GCC_LPASS_SWAY_CLK_SRC					187
-#define GCC_SNOC_LPASS_CLK					188
-#define GCC_CNOC_LPASS_CFG_CLK					189
 #endif

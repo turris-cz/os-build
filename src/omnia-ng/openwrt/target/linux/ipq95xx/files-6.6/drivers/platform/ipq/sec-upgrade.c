@@ -43,73 +43,52 @@
 #include <crypto/hash.h>
 #include <crypto/sha2.h>
 
-#ifdef CONFIG_OPTEE
-#include <linux/tee_drv.h>
-#include <linux/uuid.h>
-#endif
-
 #define QFPROM_MAX_VERSION_EXCEEDED             0x10
 #define QFPROM_IS_AUTHENTICATE_CMD_RSP_SIZE	0x2
 
-#define SECURE_BOOT_FUSE_ADDR_IPQ5210	0xA40E0
 #define SECURE_BOOT_FUSE_ADDR_IPQ5424	0xA40E0
 #define SECURE_BOOT_FUSE_ADDR_IPQ9650	0xA40E8
 #define OEM_SEC_BOOT_ENABLE		BIT(7)
 
 #define SW_TYPE_SEC_DATA			0x2B
 
+#ifdef CONFIG_QCOM_TMELCOM
+enum sw_types {
+	SW_TYPE_DEFAULT		=	0xFF,
+	SW_TYPE_TZ		=	0x7,
+	SW_TYPE_APPSBL		=	0x9,
+	SW_TYPE_HLOS		=	0x71,
+	SW_TYPE_DEVCFG		=	0x5,
+	SW_TYPE_TME		=	0x73,
+	SW_TYPE_XBL_SC		=	0x36,
+	SW_TYPE_XBL_CFG		=	0x25,
+	SW_TYPE_ATF		=	0x1E,
+	SW_TYPR_ROOTFS		=	0x67,
+	SW_TYPE_Q6_ROOTPD	=	0xD,
+	SW_TYPE_USERPD_WDT	=	0x12,
+	SW_TYPE_USERPD_OEM	=	0x63,
+	SW_TYPE_IU_FW		=	0x2C,
+
+};
+
+u32 sw_id_list[] = {SW_TYPE_TME, SW_TYPE_XBL_SC, SW_TYPE_XBL_CFG,
+		    SW_TYPE_DEVCFG, SW_TYPE_TZ, SW_TYPE_ATF, SW_TYPE_APPSBL,
+		    SW_TYPE_HLOS, SW_TYPR_ROOTFS, SW_TYPE_Q6_ROOTPD,
+		    SW_TYPE_USERPD_WDT, SW_TYPE_USERPD_OEM, SW_TYPE_IU_FW};
+#else
 enum sw_types {
 	SW_TYPE_DEFAULT		=	0xFF,
 	SW_TYPE_SBL		=	0x0,
 	SW_TYPE_TZ		=	0x7,
 	SW_TYPE_APPSBL		=	0x9,
 	SW_TYPE_HLOS		=	0x17,
-	SW_TYPE_HLOS_TMEL	=	0x71,
 	SW_TYPE_RPM		=	0xA,
 	SW_TYPE_DEVCFG		=	0x5,
 	SW_TYPE_APDP		=	0x200,
-	SW_TYPE_TME		=	0x73,
-	SW_TYPE_XBL_SC		=	0x36,
-	SW_TYPE_XBL_CFG		=	0x25,
-	SW_TYPE_ATF		=	0x1E,
-	SW_TYPE_ROOTFS		=	0x67,
-	SW_TYPE_Q6_ROOTPD	=	0xD,
-	SW_TYPE_USERPD_WDT	=	0x12,
-	SW_TYPE_USERPD_OEM	=	0x63,
-	SW_TYPE_IU_FW		=	0x2C,
-	SW_TYPE_UBOOT_SPL	=	0x0,
-	SW_TYPE_QCLIB_DDR	=	0x41,
-	SW_TYPE_CDSP		=	0x17,
-	SW_TYPE_PRIME_FW	=	0xC3,
-	SW_TYPE_PRIME_MODEL	=	0xC4,
-	SW_TYPE_QCCONFIG	=	0x25,
-	SW_TYPE_OPTEE		=	0xCC,
-	SW_TYPE_Q6_CDSP_DTB	=	0x52,
-	SW_TYPE_PRIME_MODEL_OEM	=	0xC5,
 };
 
-/*
- * In IPQ5210, TME-L uses the same sw_type 0x41 for both qclib_ddr and qcconfig.
- * Hence, only one entry in the sw_id_list for both the components.
- * This also means that both the components should always have the same version.
- */
-static u32 sw_id_list_ipq5210[] = {SW_TYPE_APPSBL, SW_TYPE_HLOS_TMEL, SW_TYPE_TME,
-			 SW_TYPE_ATF, SW_TYPE_ROOTFS, SW_TYPE_UBOOT_SPL,
-			 SW_TYPE_QCLIB_DDR, SW_TYPE_OPTEE};
-
-static u32 sw_id_list_ipq5424[] = {SW_TYPE_TME, SW_TYPE_XBL_SC, SW_TYPE_XBL_CFG,
-			SW_TYPE_DEVCFG, SW_TYPE_TZ, SW_TYPE_ATF, SW_TYPE_APPSBL,
-			SW_TYPE_HLOS_TMEL, SW_TYPE_ROOTFS, SW_TYPE_Q6_ROOTPD,
-			SW_TYPE_USERPD_WDT, SW_TYPE_USERPD_OEM, SW_TYPE_IU_FW};
-
-static u32 sw_id_list_ipq9650[] = {SW_TYPE_APPSBL, SW_TYPE_HLOS_TMEL, SW_TYPE_TME,
-			SW_TYPE_ATF, SW_TYPE_ROOTFS, SW_TYPE_UBOOT_SPL,
-			SW_TYPE_QCLIB_DDR, SW_TYPE_CDSP, SW_TYPE_PRIME_FW,
-			SW_TYPE_PRIME_MODEL, SW_TYPE_QCCONFIG, SW_TYPE_OPTEE, SW_TYPE_Q6_CDSP_DTB,
-			SW_TYPE_PRIME_MODEL_OEM};
-
-/* For non-TMELCOM targets*/
 u32 sw_id_list[] = {};
+#endif
 
 static int gl_version_enable;
 static int version_commit_enable;
@@ -127,24 +106,14 @@ enum qti_sec_img_auth_args {
 struct qfprom_node_cfg {
 	bool is_rlbk_support;
 	u32 secure_boot_fuse_addr;
-	u32 *sw_id_list;
-	size_t sw_id_list_size;
-	struct device_attribute *qfprom_attrs;
-	int qfprom_attrs_count;
 };
 
-static int qcom_qfprom_show_authenticate_tmel(struct device *dev)
+static const struct qfprom_node_cfg *global_qfprom_cfg;
+
+static int qcom_qfprom_show_authenticate_tmel(const struct qfprom_node_cfg *cfg)
 {
 	int ret;
 	struct tmel_fuse_payload *fuse = NULL;
-	const struct qfprom_node_cfg *cfg;
-
-	if (!dev) {
-		pr_err("Invalid device\n");
-		return -EINVAL;
-	}
-
-	cfg = dev_get_drvdata(dev);
 
 	if (!cfg) {
 		pr_err("Invalid configuration\n");
@@ -184,7 +153,7 @@ qfprom_show_authenticate(struct device *dev,
 	if (qcom_qfprom_show_auth_available())
 		ret = qcom_qfprom_show_authenticate();
 	else
-		ret = qcom_qfprom_show_authenticate_tmel(dev);
+		ret = qcom_qfprom_show_authenticate_tmel(global_qfprom_cfg);
 
 	if (ret < 0)
 		return ret;
@@ -222,36 +191,13 @@ int write_version(struct device *dev, uint32_t type, uint32_t version)
 	if (qcom_qfrom_fuse_row_write_available()) {
 		ret = qcom_qfprom_write_version(type, version, qfprom_ret_ptr);
 	} else {
-		const struct qfprom_node_cfg *cfg;
+		id_list = kzalloc(sizeof(sw_id_list), GFP_KERNEL);
+		if (!id_list)
+		    return -ENOMEM;
 
-		cfg = dev_get_drvdata(dev);
-		if (!cfg) {
-			pr_err("Invalid configuration\n");
-			ret = -EINVAL;
-			dma_unmap_single(dev, qfprom_ret_ptr,
-					 sizeof(*qfprom_api_status), DMA_FROM_DEVICE);
-			goto err_write;
-		}
-
-		/* Get sw_id_list from struct */
-		if (!cfg->sw_id_list || cfg->sw_id_list_size == 0) {
-			pr_err("sw_id_list not configured for this platform\n");
-			ret = -ENODEV;
-			dma_unmap_single(dev, qfprom_ret_ptr,
-					 sizeof(*qfprom_api_status), DMA_FROM_DEVICE);
-			goto err_write;
-		}
-
-		id_list = kzalloc(cfg->sw_id_list_size, GFP_KERNEL);
-		if (!id_list) {
-			dma_unmap_single(dev, qfprom_ret_ptr,
-					 sizeof(*qfprom_api_status), DMA_FROM_DEVICE);
-			ret = -ENOMEM;
-			goto err_write;
-		}
-		memcpy(id_list, cfg->sw_id_list, cfg->sw_id_list_size);
-		ret = tmelcomm_secboot_update_arb_version_list(id_list, cfg->sw_id_list_size);
-		kfree(id_list);
+		memcpy(id_list, sw_id_list, sizeof(sw_id_list));
+		ret = tmelcomm_secboot_update_arb_version_list(id_list,
+							       sizeof(sw_id_list));
 	}
 
 	dma_unmap_single(dev, qfprom_ret_ptr,
@@ -377,6 +323,7 @@ err_generic:
 	return ret;
 }
 
+#ifndef CONFIG_QCOM_TMELCOM
 static ssize_t
 show_sbl_version(struct device *dev,
 		 struct device_attribute *attr,
@@ -456,7 +403,7 @@ store_apdp_version(struct device *dev,
 {
 	return generic_version(dev, buf, SW_TYPE_APDP, 2, count);
 }
-
+#else
 static ssize_t
 show_tmel_version(struct device *dev,
 		  struct device_attribute *attr,
@@ -522,86 +469,6 @@ show_iu_fw_version(struct device *dev,
 }
 
 static ssize_t
-show_rootfs_version(struct device *dev,
-		    struct device_attribute *attr,
-		    char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_ROOTFS, 1, 0);
-}
-
-static ssize_t
-show_optee_version(struct device *dev,
-		   struct device_attribute *attr,
-		   char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_OPTEE, 1, 0);
-}
-
-static ssize_t
-show_uboot_spl_version(struct device *dev,
-		       struct device_attribute *attr,
-		       char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_UBOOT_SPL, 1, 0);
-}
-
-static ssize_t
-show_qclib_ddr_version(struct device *dev,
-		       struct device_attribute *attr,
-		       char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_QCLIB_DDR, 1, 0);
-}
-
-static ssize_t
-show_qcconfig_version(struct device *dev,
-		      struct device_attribute *attr,
-		      char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_QCCONFIG, 1, 0);
-}
-
-static ssize_t
-show_cdsp_version(struct device *dev,
-		  struct device_attribute *attr,
-		  char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_CDSP, 1, 0);
-}
-
-static ssize_t
-show_q6_cdsp_dtb_version(struct device *dev,
-			 struct device_attribute *attr,
-			 char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_Q6_CDSP_DTB, 1, 0);
-}
-
-static ssize_t
-show_prime_model_oem_version(struct device *dev,
-			     struct device_attribute *attr,
-			     char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_PRIME_MODEL_OEM, 1, 0);
-}
-
-static ssize_t
-show_prime_fw_version(struct device *dev,
-		      struct device_attribute *attr,
-		      char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_PRIME_FW, 1, 0);
-}
-
-static ssize_t
-show_prime_model_version(struct device *dev,
-			 struct device_attribute *attr,
-			 char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_PRIME_MODEL, 1, 0);
-}
-
-static ssize_t
 store_read_commit_version(struct device *dev, struct device_attribute *attr,
 			  const char *buf, size_t count)
 {
@@ -621,6 +488,7 @@ store_read_commit_version(struct device *dev, struct device_attribute *attr,
 			 type, version);
 	return count;
 }
+#endif
 
 static ssize_t
 show_devcfg_version(struct device *dev,
@@ -655,14 +523,6 @@ show_hlos_version(struct device *dev,
 }
 
 static ssize_t
-show_hlos_version_tmel(struct device *dev,
-		       struct device_attribute *attr,
-		       char *buf)
-{
-	return generic_version(dev, buf, SW_TYPE_HLOS_TMEL, 1, 0);
-}
-
-static ssize_t
 store_version_commit(struct device *dev,
 			struct device_attribute *attr,
 			const char *buf, size_t count)
@@ -682,130 +542,6 @@ struct elf_info {
 			(ehdr).e_ident[EI_MAG1] == ELFMAG1 && \
 			(ehdr).e_ident[EI_MAG2] == ELFMAG2 && \
 			(ehdr).e_ident[EI_MAG3] == ELFMAG3)
-
-#define UIE_ENC_PARAM_INFO_HDR_MAGIC_NUMBER  0x514d5349
-#define MI_PBT_FLAG_SEGMENT_TYPE_MASK        0x07000000
-#define MI_PBT_HASH_SEGMENT                  0x02000000
-
-/**
- * struct qcom_mbn_v6_hdr
- *
- * This header format is used in secure boot images.
- * It contains metadata about signatures, certificates, and code sections.
- */
-struct qcom_mbn_v6_hdr {
-	u32 res1;			/* Reserved (was image_id) */
-	u32 version;			/* Reserved (was header_vsn_num) */
-	u32 qc_signature_size;		/* QC signature size in bytes */
-	u32 qc_cert_chain_size;		/* QC certificate chain size */
-	u32 image_size;			/* Total image size */
-	u32 code_size;			/* Code/hash table size */
-	u32 res5;			/* Reserved (was signature_ptr) */
-	u32 oem_signature_size;		/* OEM signature size */
-	u32 res6;			/* Reserved (was cert_chain_ptr) */
-	u32 oem_cert_chain_size;	/* OEM certificate chain size */
-	u32 qc_metadata_size;		/* QC metadata size */
-	u32 oem_metadata_size;		/* OEM metadata size */
-};
-
-/**
- * struct qcom_uie_hdr
- *
- * UIE header contains encryption parameters.
- * Present in hash segment after MBN header and metadata sections.
- */
-struct qcom_uie_hdr {
-	u32 magic;			/* UIE magic: 0x514d5349 */
-	u8  reserved[12];		/* Reserved bytes */
-};
-
-/**
- * has_uie_encryption() - Check if ELF image has UIE encryption
- * @elf_data: Pointer to ELF image data
- * @elf_size: Size of ELF image
- *
- * Checks the hash segment of an ELF image for UIE encryption magic number.
- *
- * Return: true if UIE encryption detected, false otherwise
- */
-static bool has_uie_encryption(void *elf_data, size_t elf_size)
-{
-	Elf32_Ehdr *ehdr;
-	Elf32_Phdr *phdr;
-	struct qcom_mbn_v6_hdr *mbn;
-	struct qcom_uie_hdr *uie;
-	void *hash_seg = NULL;
-	size_t hash_size = 0;
-	u32 uie_offset;
-	int i;
-
-	if (!elf_data || !IS_ELF(*((Elf32_Ehdr *)elf_data)))
-		return false;
-
-	ehdr = (Elf32_Ehdr *)elf_data;
-	phdr = (Elf32_Phdr *)((u8 *)elf_data + ehdr->e_phoff);
-
-	/* Find hash segment (identified by p_flags) */
-	for (i = 0; i < ehdr->e_phnum; i++) {
-		if ((phdr[i].p_flags & MI_PBT_FLAG_SEGMENT_TYPE_MASK) ==
-		   MI_PBT_HASH_SEGMENT) {
-			if (phdr[i].p_offset + phdr[i].p_filesz <= elf_size) {
-				hash_seg = (u8 *)elf_data + phdr[i].p_offset;
-				hash_size = phdr[i].p_filesz;
-				break;
-			}
-		}
-	}
-
-	if (!hash_seg || hash_size < sizeof(*mbn))
-		return false;
-
-	mbn = (struct qcom_mbn_v6_hdr *)hash_seg;
-
-	/* Calculate UIE header offset */
-	uie_offset = sizeof(*mbn) +
-		     mbn->code_size +
-		     mbn->qc_signature_size +
-		     mbn->qc_cert_chain_size +
-		     mbn->oem_signature_size +
-		     mbn->oem_cert_chain_size +
-		     mbn->qc_metadata_size +
-		     mbn->oem_metadata_size;
-
-	if (uie_offset + sizeof(*uie) > hash_size)
-		return false;
-
-	uie = (struct qcom_uie_hdr *)((u8 *)hash_seg + uie_offset);
-
-	return (uie->magic == UIE_ENC_PARAM_INFO_HDR_MAGIC_NUMBER);
-}
-
-/**
- * remove_loos_flags() - Remove LOOS compression flags from ELF program headers
- * @elf_data: Pointer to ELF image data
- *
- * Removes LOOS (PT_LOOS + PT_LZMA) flags from compressed segments.
- * Required for UIE encrypted compressed images before TZ authentication.
- */
-static void remove_loos_flags(void *elf_data)
-{
-	Elf32_Ehdr *ehdr;
-	Elf32_Phdr *phdr;
-	int i;
-
-	if (!elf_data || !IS_ELF(*((Elf32_Ehdr *)elf_data)))
-		return;
-
-	ehdr = (Elf32_Ehdr *)elf_data;
-	phdr = (Elf32_Phdr *)((u8 *)elf_data + ehdr->e_phoff);
-
-	for (i = 0; i < ehdr->e_phnum; i++) {
-		if (phdr[i].p_type == PT_COMPRESS_FLAG) {
-			phdr[i].p_type = PT_LOAD;
-			pr_debug("LOOS flag removed successfully\n");
-		}
-	}
-}
 
 bool is_compressed(void *header, struct elf_info *info)
 {
@@ -1183,7 +919,7 @@ static bool elf_has_nand_preamble_magic(void *va_addr)
  *   |--------------------|
  *   |SBL_MAGIC (12bytes) |
  *   |--------------------|
- *   |SBL_CONTENT         |
+ *   |SBL_CONTENT(118K)   |
  *   |--------------------|
  *   |SBL_MAGIC (12bytes) |
  *   ----------------------
@@ -1209,9 +945,8 @@ static void remove_nand_preamble_n_magic_bytes(void **data, long *img_size)
 			*img_size = *img_size - SBL_MAGIC_NUM_OFFSET;
 		}
 	}
+	*data += NAND_PREAMBLE_SIZE;
 	*img_size -= NAND_PREAMBLE_SIZE;
-	memmove(xbl_nand_data, xbl_nand_data + NAND_PREAMBLE_SIZE, *img_size);
-	pr_debug("Nand preamble & magic bytes removed!\n");
 }
 
 static ssize_t
@@ -1237,6 +972,7 @@ store_sec_auth(struct device *dev,
 	u64 status = 0;
 	char *alg_name;
 	size_t digest_size;
+	bool xbl_nand = false;
 	struct device_node *node;
 	struct reserved_mem *rmem = NULL;
 
@@ -1268,68 +1004,36 @@ store_sec_auth(struct device *dev,
 	}
 	size = data_size;
 	data_size = 0;
-	np = of_find_node_by_name(NULL, "qfprom");
-	if (!np) {
-		pr_err("Unable to find qfprom node\n");
-		vfree(data);
-		goto free_mem;
-	}
 
 	if (data != NULL) {
-		if (of_device_is_compatible(np, "qcom,qfprom-ipq9650-sec") ||
-			of_device_is_compatible(np, "qcom,qfprom-ipq5210-sec")) {
-			if (sw_type != QCOM_CONTAINER_IMG_SW_ID) {
-				pr_err("Invalid SWID:%lx for container image\n",
-				       sw_type);
-				ret = -EINVAL;
-				goto free_np;
-			}
-			ret = tmelcom_secboot_sec_auth_v2(sw_type, data, size);
-			if (ret) {
-				pr_err("Container image auth failed with error:0x%x\n", ret);
-			} else {
-				ret = count;
-				pr_info("Container image auth success\n");
-			}
-			goto free_np;
-		}
-
-		if (elf_has_nand_preamble_magic(data))
+		if (elf_has_nand_preamble_magic(data)) {
+			xbl_nand = true;
 			remove_nand_preamble_n_magic_bytes(&data, &size);
-
-		/*
-		 * Check for UIE encrypted compressed images.
-		 * If both encryption and compression are detected,
-		 * remove LOOS flags and skip decompression as TZ
-		 * will decrypt, decompress and authenticate the image.
-		 */
-		if (has_uie_encryption(data, size) && is_compressed(data, &info)) {
-			pr_info("UIE encrypted compressed image detected!\n");
-			remove_loos_flags(data);
-		} else if (is_compressed(data, &info)) {
+		}
+		if(is_compressed(data, &info)) {
 			out_data = vzalloc(info.memsize);
 			if(!out_data) {
 				pr_err("%s: Memory allocation failed for %#x bytes\n",
 				       __func__, info.memsize);
-				goto free_np;
+				goto free_data;
 			}
 			if(!img_decompress(data + info.offset, info.filesz, out_data, &info)) {
 				printk("Uncompressed!\n");
 				if(!IS_ELF(*((Elf32_Ehdr*) out_data))) {
 					printk("Invalid uncompressed Image\n");
-					goto free_np;
+					goto free_out_data;
 				} else {
 					printk("uncompressed MBN extracted!\n");
 					size = info.memsize;
 				}
 			} else {
 				printk("Failed uncompress!\n");
-				goto free_np;
+				goto free_out_data;
 			}
 		}
 	} else {
 		pr_err("%s data is null\n",sec_auth_token[QTI_SEC_IMG_ADDR]);
-		goto free_np;
+		goto free_mem;
 	}
 
 	if (sec_auth_token[QTI_SEC_HASH_ADDR]) {
@@ -1339,7 +1043,7 @@ store_sec_auth(struct device *dev,
 			pr_err("%s File open failed\n", sec_auth_token[QTI_SEC_HASH_ADDR]);
 			ret = -EINVAL;
 			hash_data = NULL;
-			goto free_np;
+			goto free_data;
 		}
 		hash_size = data_size;
 		hash_file_buf = kzalloc(hash_size, GFP_KERNEL);
@@ -1347,7 +1051,7 @@ store_sec_auth(struct device *dev,
 		if (!hash_file_buf) {
 			ret = -ENOMEM;
 			vfree(hash_data);
-			goto free_np;
+			goto free_data;
 		}
 		if (hash_data) {
 			memcpy(hash_file_buf, hash_data, hash_size);
@@ -1355,8 +1059,16 @@ store_sec_auth(struct device *dev,
 			hash_data = NULL;
 		} else {
 			pr_err("%s data is null\n", sec_auth_token[QTI_SEC_HASH_ADDR]);
-			goto free_np;
+			goto hash_buf_alloc_err;
 		}
+	}
+
+	np = of_find_node_by_name(NULL, "qfprom");
+	if (!np) {
+		pr_err("Unable to find qfprom node\n");
+		if (xbl_nand)
+			data -= NAND_PREAMBLE_SIZE;
+		goto hash_buf_alloc_err;
 	}
 
 	ret = of_property_read_u32(np, "img-size", &img_size);
@@ -1490,7 +1202,7 @@ store_sec_auth(struct device *dev,
 		if (ret || status) {
 			pr_err("sec_upgrade_authentication failed return=%d status: %llx\n",
 			       ret, status);
-			goto free_ld_buff;
+			goto un_map;
 		}
 	}
 	ret = count;
@@ -1502,9 +1214,14 @@ un_map:
 	iounmap(file_buf);
 free_np:
 	of_node_put(np);
+hash_buf_alloc_err:
 	kfree(hash_file_buf);
+free_out_data:
 	if(out_data)
 		vfree(out_data);
+free_data:
+	if (xbl_nand)
+		data -= NAND_PREAMBLE_SIZE;
 	vfree(data);
 free_mem:
 	kfree(sec_auth_str);
@@ -1518,502 +1235,6 @@ static struct device_attribute rootfs_attr =
 	__ATTR(rootfs_auth, 0644, rootfs_auth_flag, NULL);
 
 struct kobject *sec_kobj;
-
-#ifdef CONFIG_OPTEE
-/*
- * --------------------------------------------------------------------------
- * OP-TEE based FuseIPQ support
- *
- * This implementation reads the sec.elf file (same sysfs interface as the
- * existing SCM-based flow).
- *
- * echo "/tmp/spare_fuse_sec.elf" > /sys/devices/system/qfprom/qfprom0/sec_dat
- *
- * It allocates two TEE shared memory buffers:
- *   1. ELF buffer  - complete sec.elf content
- *   2. Loadable Region list - Physical addresses to LOAD segment start and end.
- *
- * OP-TEE/TME detects region-based mode when param[1].size % 8 == 0 and >= 8.
- * --------------------------------------------------------------------------
- */
-
-#define FUSEIPQ_TA_UUID \
-	UUID_INIT(0x7e5e8c5d, 0x5375, 0x4ab0, \
-		  0x8b, 0x11, 0x95, 0x14, 0x96, 0x65, 0xdc, 0x88)
-
-/* Command ID sent to the fuseipq TA */
-#define FUSEIPQ_CMD_BLOW_FUSE	0x00U
-
-/*
- * optee_elf_segment - OP-TEE specific ELF segment descriptor
- * @start_addr: inclusive start physical address
- * @end_addr:   exclusive end physical address (= start + size)
- */
-struct optee_elf_segment {
-	u64 start_addr;
-	u64 end_addr;
-};
-
-static int fuseipq_tee_match(struct tee_ioctl_version_data *ver, const void *data)
-{
-	return ver->impl_id == TEE_IMPL_ID_OPTEE;
-}
-
-/*
- * optee_parse_elf32_load_segments - Parse 32-bit ELF PT_LOAD segments
- * @elf_data:     Pointer to ELF data in memory
- * @base_pa:      Physical base address for segment address calculation
- * @segments_out: Output pointer to allocated segment array
- * @md_size_out:  Output metadata size (offset + filesz of segment before first PT_LOAD)
- *
- * Returns: Number of valid loadable segments on success, negative errno on failure
- */
-static int optee_parse_elf32_load_segments(const void *elf_data, phys_addr_t base_pa,
-					   struct optee_elf_segment **segments_out,
-					   u32 *md_size_out)
-{
-	const Elf32_Ehdr *ehdr = (const Elf32_Ehdr *)elf_data;
-	const Elf32_Phdr *phdr;
-	struct optee_elf_segment *segments;
-	u8 lds_cnt = 0;
-	u64 ld_start_addr;
-	int i;
-
-	if (!IS_ELF(*ehdr) || ehdr->e_phnum < 3) {
-		pr_err("elf_parse: invalid elf header\n");
-		return -EINVAL;
-	}
-
-	/* Allocate segment array (max e_phnum - 2, excluding first two non-loadable) */
-	segments = kcalloc(ehdr->e_phnum - 2, sizeof(*segments), GFP_KERNEL);
-	if (!segments)
-		return -ENOMEM;
-
-	phdr = (const Elf32_Phdr *)(uintptr_t)(elf_data + ehdr->e_phoff);
-
-	for (i = 0; i < ehdr->e_phnum; i++, phdr++) {
-		if (phdr->p_type == PT_LOAD) {
-			/* Calculate metadata size from segment before first PT_LOAD */
-			if (!lds_cnt && *md_size_out == 0) {
-				--phdr;
-				*md_size_out = phdr->p_offset + phdr->p_filesz;
-				++phdr;
-			}
-
-			/* Skip empty segments */
-			if (!phdr->p_filesz && !phdr->p_memsz)
-				continue;
-
-			/* Handle segments with memsz but no filesz (BSS-like) */
-			if (!phdr->p_filesz && phdr->p_memsz) {
-				segments[lds_cnt].start_addr = 0;
-				segments[lds_cnt].end_addr = 0;
-				lds_cnt++;
-				continue;
-			}
-
-			/* Calculate physical addresses for valid loadable segments */
-			ld_start_addr = phdr->p_offset + base_pa;
-			segments[lds_cnt].start_addr = ld_start_addr;
-			segments[lds_cnt].end_addr = ld_start_addr + phdr->p_filesz;
-			lds_cnt++;
-
-			pr_debug("optee_elf32: seg[%d] start=0x%llx end=0x%llx\n",
-				 lds_cnt - 1,
-				 (unsigned long long)segments[lds_cnt - 1].start_addr,
-				 (unsigned long long)segments[lds_cnt - 1].end_addr);
-		}
-	}
-
-	*segments_out = segments;
-	return lds_cnt;
-}
-
-/*
- * optee_parse_elf64_load_segments - Parse 64-bit ELF PT_LOAD segments
- * @elf_data:     Pointer to ELF data in memory
- * @base_pa:      Physical base address for segment address calculation
- * @segments_out: Output pointer to allocated segment array
- * @md_size_out:  Output metadata size (offset + filesz of segment before first PT_LOAD)
- *
- * Returns: Number of valid loadable segments on success, negative errno on failure
- */
-static int optee_parse_elf64_load_segments(const void *elf_data, phys_addr_t base_pa,
-					   struct optee_elf_segment **segments_out,
-					   u32 *md_size_out)
-{
-	const Elf64_Ehdr *ehdr = (const Elf64_Ehdr *)elf_data;
-	const Elf64_Phdr *phdr;
-	struct optee_elf_segment *segments;
-	u8 lds_cnt = 0;
-	u64 ld_start_addr;
-	int i;
-
-	if (!IS_ELF(*ehdr) || ehdr->e_phnum < 3) {
-		pr_err("elf_parse: invalid elf header\n");
-		return -EINVAL;
-	}
-
-	/* Allocate segment array (max e_phnum - 2, excluding first two non-loadable) */
-	segments = kcalloc(ehdr->e_phnum - 2, sizeof(*segments), GFP_KERNEL);
-	if (!segments)
-		return -ENOMEM;
-
-	phdr = (const Elf64_Phdr *)(uintptr_t)(elf_data + ehdr->e_phoff);
-
-	for (i = 0; i < ehdr->e_phnum; i++, phdr++) {
-		if (phdr->p_type == PT_LOAD) {
-			/* Calculate metadata size from segment before first PT_LOAD */
-			if (!lds_cnt && *md_size_out == 0) {
-				--phdr;
-				*md_size_out = phdr->p_offset + phdr->p_filesz;
-				++phdr;
-			}
-
-			/* Skip empty segments */
-			if (!phdr->p_filesz && !phdr->p_memsz)
-				continue;
-
-			/* Handle segments with memsz but no filesz (BSS-like) */
-			if (!phdr->p_filesz && phdr->p_memsz) {
-				segments[lds_cnt].start_addr = 0;
-				segments[lds_cnt].end_addr = 0;
-				lds_cnt++;
-				continue;
-			}
-
-			/* Calculate physical addresses for valid loadable segments */
-			ld_start_addr = phdr->p_offset + base_pa;
-			segments[lds_cnt].start_addr = ld_start_addr;
-			segments[lds_cnt].end_addr = ld_start_addr + phdr->p_filesz;
-			lds_cnt++;
-
-			pr_debug("optee_elf64: seg[%d] start=0x%llx end=0x%llx\n",
-				 lds_cnt - 1,
-				 (unsigned long long)segments[lds_cnt - 1].start_addr,
-				 (unsigned long long)segments[lds_cnt - 1].end_addr);
-		}
-	}
-
-	*segments_out = segments;
-	return lds_cnt;
-}
-
-/*
- * optee_parse_elf_load_segments - Parse ELF PT_LOAD segments (32 or 64-bit)
- * @elf_data:     Pointer to ELF data in memory
- * @elf_size:     Size of ELF data
- * @base_pa:      Physical base address for segment address calculation
- * @segments_out: Output pointer to allocated segment array (caller must free)
- * @md_size_out:  Output metadata size
- *
- * This function detects the ELF class (32 or 64-bit) and calls the appropriate
- * parser. The caller is responsible for freeing the allocated segments array.
- *
- * Returns: Number of valid loadable segments on success, negative errno on failure
- */
-static int optee_parse_elf_load_segments(const void *elf_data, size_t elf_size,
-					 phys_addr_t base_pa,
-					 struct optee_elf_segment **segments_out,
-					 u32 *md_size_out)
-{
-	const Elf32_Ehdr *ehdr = (const Elf32_Ehdr *)elf_data;
-
-	if (!elf_data || !segments_out || !md_size_out) {
-		pr_err("elf_parse: one or more invalid arguments\n");
-		return -EINVAL;
-	}
-
-	if (elf_size < sizeof(Elf32_Ehdr)) {
-		pr_err("elf_parse: invalid elf_size, %zu\n", elf_size);
-		return -EINVAL;
-	}
-
-	*segments_out = NULL;
-	*md_size_out = 0;
-
-	if (!IS_ELF(*ehdr)) {
-		pr_err("elf_parse: invalid elf header\n");
-		return -EINVAL;
-	}
-
-	if (ehdr->e_ident[EI_CLASS] == ELFCLASS64)
-		return optee_parse_elf64_load_segments(elf_data, base_pa,
-						       segments_out, md_size_out);
-	else if (ehdr->e_ident[EI_CLASS] == ELFCLASS32)
-		return optee_parse_elf32_load_segments(elf_data, base_pa,
-						       segments_out, md_size_out);
-	else
-		return -EINVAL;
-}
-
-/*
- * fuseipq_blow_fuse_optee - blow fuses via OP-TEE fuseipq Trusted Application
- * @elf:         kernel virtual address of sec.elf data
- * @elf_size:    size of sec.elf in bytes
- * @fuse_status: output - TA-level provisioning status code
- *
- * Returns 0 on successful TEE round-trip (check @fuse_status for TA result),
- * or negative errno on TEE communication failure.
- */
-static int fuseipq_blow_fuse_optee(const void *elf, size_t elf_size,
-				   u64 *fuse_status)
-{
-	struct tee_context *ctx;
-	struct tee_ioctl_open_session_arg sess_arg;
-	struct tee_ioctl_invoke_arg inv_arg;
-	struct tee_param param[4];
-	struct tee_shm *shm_elf = NULL;
-	struct tee_shm *shm_regions = NULL;
-	void *va_elf, *va_regions;
-	phys_addr_t pa_elf;
-	const uuid_t ta_uuid = FUSEIPQ_TA_UUID;
-	struct optee_elf_segment *segments = NULL;
-	struct optee_elf_segment *regions_k = NULL;
-	int ld_seg_cnt, region_cnt, ret;
-	size_t regions_sz;
-	u32 md_size = 0;
-
-	if (!elf || !elf_size || !fuse_status)
-		return -EINVAL;
-
-	*fuse_status = 0;
-
-	ctx = tee_client_open_context(NULL, fuseipq_tee_match, NULL, NULL);
-	if (IS_ERR(ctx))
-		return -ENODEV;
-
-	memset(&sess_arg, 0, sizeof(sess_arg));
-	export_uuid((u8 *)sess_arg.uuid, &ta_uuid);
-	sess_arg.clnt_login = TEE_IOCTL_LOGIN_PUBLIC;
-
-	ret = tee_client_open_session(ctx, &sess_arg, NULL);
-	if (ret < 0 || sess_arg.ret != 0) {
-		pr_err("fuseipq: open_session failed ret=%d ta_ret=0x%x\n",
-		       ret, sess_arg.ret);
-		ret = -EACCES;
-		goto out_ctx;
-	}
-
-	/* SHM #1: ELF buffer */
-	shm_elf = tee_shm_alloc_kernel_buf(ctx, elf_size);
-	if (IS_ERR(shm_elf)) {
-		ret = -ENOMEM;
-		shm_elf = NULL;
-		goto out_sess;
-	}
-
-	va_elf = tee_shm_get_va(shm_elf, 0);
-	if (IS_ERR(va_elf)) {
-		ret = -ENOMEM;
-		goto out_shm_elf;
-	}
-	memcpy(va_elf, elf, elf_size);
-
-	ret = tee_shm_get_pa(shm_elf, 0, &pa_elf);
-	if (ret) {
-		pr_err("fuseipq: tee_shm_get_pa failed: %d\n", ret);
-		ret = -EIO;
-		goto out_shm_elf;
-	}
-
-	/*
-	 * Use optee_parse_elf_load_segments() to extract PT_LOAD segment info.
-	 * where addresses are computed as pa_elf + phdr->p_offset.
-	 */
-	ld_seg_cnt = optee_parse_elf_load_segments(elf, elf_size, pa_elf,
-						   &segments, &md_size);
-	if (ld_seg_cnt < 0) {
-		pr_err("fuseipq: optee_parse_elf_load_segments failed: %d\n",
-		       ld_seg_cnt);
-		ret = ld_seg_cnt;
-		goto out_shm_elf;
-	}
-
-	/*
-	 * Build regions array:
-	 *   regions[0]    = sec_dat location (full ELF physical range)
-	 *   regions[1..N] = PT_LOAD from the parsed segments
-	 */
-	region_cnt = ld_seg_cnt;
-	regions_k = kcalloc(region_cnt, sizeof(*regions_k), GFP_KERNEL);
-	if (!regions_k) {
-		ret = -ENOMEM;
-		goto out_segments;
-	}
-
-	for (int i = 0; i < ld_seg_cnt; i++) {
-		regions_k[i].start_addr = segments[i].start_addr;
-		regions_k[i].end_addr   = segments[i].end_addr;
-	}
-
-	regions_sz = (size_t)region_cnt * sizeof(struct optee_elf_segment);
-
-	/* SHM #2: Region list (size must be multiple of 8 for OP-TEE mode detection) */
-	shm_regions = tee_shm_alloc_kernel_buf(ctx, regions_sz);
-	if (IS_ERR(shm_regions)) {
-		ret = -ENOMEM;
-		shm_regions = NULL;
-		goto out_regions_k;
-	}
-
-	va_regions = tee_shm_get_va(shm_regions, 0);
-	if (IS_ERR(va_regions)) {
-		ret = -ENOMEM;
-		goto out_shm_regions;
-	}
-	memcpy(va_regions, regions_k, regions_sz);
-
-	/* Invoke CMD_BLOW_FUSE
-	 * param[0]: MEMREF_INPUT  - ELF buffer
-	 * param[1]: MEMREF_INPUT  - region list (TmeRegion_t[], size % 8 == 0)
-	 * param[2]: VALUE_OUTPUT  - fuse provisioning status
-	 * param[3]: NONE
-	 */
-	memset(param, 0, sizeof(param));
-	param[0].attr = TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INPUT;
-	param[0].u.memref.shm      = shm_elf;
-	param[0].u.memref.size     = md_size;
-	param[0].u.memref.shm_offs = 0;
-
-	param[1].attr = TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INPUT;
-	param[1].u.memref.shm      = shm_regions;
-	param[1].u.memref.size     = regions_sz;
-	param[1].u.memref.shm_offs = 0;
-
-	param[2].attr = TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_OUTPUT;
-	param[2].u.value.a = 0;
-	param[3].attr = TEE_IOCTL_PARAM_ATTR_TYPE_NONE;
-
-	memset(&inv_arg, 0, sizeof(inv_arg));
-	inv_arg.func       = FUSEIPQ_CMD_BLOW_FUSE;
-	inv_arg.session    = sess_arg.session;
-	inv_arg.num_params = 4;
-
-	ret = tee_client_invoke_func(ctx, &inv_arg, param);
-	if (ret < 0 || inv_arg.ret != 0) {
-		pr_err("fuseipq: invoke_func failed ret=%d ta_ret=0x%x\n",
-		       ret, inv_arg.ret);
-		ret = -EIO;
-		goto out_shm_regions;
-	}
-
-	*fuse_status = param[2].u.value.a;
-	ret = 0;
-
-out_shm_regions:
-	if (shm_regions)
-		tee_shm_free(shm_regions);
-out_regions_k:
-	kfree(regions_k);
-out_segments:
-	kfree(segments);
-out_shm_elf:
-	if (shm_elf)
-		tee_shm_free(shm_elf);
-out_sess:
-	tee_client_close_session(ctx, sess_arg.session);
-out_ctx:
-	tee_client_close_context(ctx);
-	return ret;
-}
-
-/*
- * store_sec_dat (CONFIG_OPTEE variant)
- *
- * Reads the sec.elf file written to the sysfs attribute, then calls
- * fuseipq_blow_fuse_optee() to authenticate and blow fuses via OP-TEE.
- */
-static ssize_t
-store_sec_dat(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
-{
-	int ret = count;
-	loff_t size;
-	u64 fuse_status = 0;
-	char *path;
-	struct file *fptr = NULL;
-	struct kstat st;
-	void *ptr = NULL;
-	size_t req_order = 0;
-	struct page *req_page = NULL;
-	struct device_node *np;
-
-	path = kstrndup(buf, count, GFP_KERNEL);
-	if (!path)
-		return -ENOMEM;
-
-	strim(path);
-
-	fptr = filp_open(path, O_RDONLY, 0);
-	kfree(path);
-	if (IS_ERR(fptr)) {
-		pr_err("%s File open failed, %ld\n", buf, PTR_ERR(fptr));
-		return PTR_ERR(fptr);
-	}
-
-	np = of_find_node_by_name(NULL, "qfprom");
-	if (!np) {
-		pr_err("Unable to find qfprom node\n");
-		goto file_close;
-	}
-
-	ret = vfs_getattr(&fptr->f_path, &st, STATX_SIZE, AT_STATX_SYNC_AS_STAT);
-	if (ret) {
-		pr_err("Getting file attributes failed\n");
-		goto file_close;
-	}
-	size = st.size;
-
-	req_order = get_order(size);
-	req_page = alloc_pages(GFP_KERNEL, req_order);
-	if (!req_page) {
-		ret = -ENOMEM;
-		goto file_close;
-	}
-
-	ptr = page_address(req_page);
-	memset(ptr, 0, size);
-
-	ret = kernel_read(fptr, ptr, size, 0);
-	if (ret != size) {
-		pr_err("File read failed\n");
-		ret = ret < 0 ? ret : -EIO;
-		goto free_page;
-	}
-
-	if (!IS_ELF(*((Elf32_Ehdr *)ptr))) {
-		pr_err("OP-TEE sec_dat: expected ELF (sec.elf) input\n");
-		ret = -EINVAL;
-		goto free_page;
-	}
-
-	ret = fuseipq_blow_fuse_optee(ptr, size, &fuse_status);
-	if (ret) {
-		pr_err("OP-TEE fuse blow failed: %d\n", ret);
-		ret = -EIO;
-		goto free_page;
-	}
-
-	if (fuse_status == FUSEPROV_INVALID_HASH)
-		pr_info("Invalid sec.dat\n");
-	else if (fuse_status == IMAGE_AUTH_FAILURE)
-		pr_info("Image authentication failed\n");
-	else if (fuse_status == FUSEPROV_SUCCESS)
-		pr_info("Fuse Blow Success\n");
-	else
-		pr_info("Fuse blow failed with err code : 0x%llx\n", fuse_status);
-
-	ret = count;
-
-free_page:
-	free_pages((unsigned long)page_address(req_page), req_order);
-file_close:
-	filp_close(fptr, NULL);
-	of_node_put(np);
-	return ret;
-}
-
-#else /* !CONFIG_OPTEE - original SCM-based implementation */
 
 static ssize_t
 store_sec_dat(struct device *dev, struct device_attribute *attr,
@@ -2161,38 +1382,39 @@ out:
 	return ret;
 }
 
-#endif /* CONFIG_OPTEE */
-
 static struct device_attribute sec_dat_attr =
 	__ATTR(sec_dat, 0200, NULL, store_sec_dat);
 
-
-/* sysfs attributes (TMELCOM) */
-static struct device_attribute qfprom_attrs_ipq5210[] = {
-	__ATTR(appsbl_version, 0444, show_appsbl_version, NULL),
-	__ATTR(hlos_version, 0444, show_hlos_version_tmel, NULL),
-	__ATTR(tmel_version, 0444, show_tmel_version, NULL),
-	__ATTR(atf_version, 0444, show_atf_version, NULL),
-	__ATTR(rootfs_version, 0444, show_rootfs_version, NULL),
-	__ATTR(uboot_spl_version, 0444, show_uboot_spl_version, NULL),
-	/*
-	 * For IPQ5210, qclib_ddr and qcconfig use the same sw_type 0x41.
-	 * So, qclib_ddr_version and qccconfig_version both use the same show
-	 * function show_qclib_ddr_version.
-	 */
-	__ATTR(qclib_ddr_version, 0444, show_qclib_ddr_version, NULL),
-	__ATTR(qcconfig_version, 0444, show_qclib_ddr_version, NULL),
-	__ATTR(optee_version, 0444, show_optee_version, NULL),
-	__ATTR(authenticate, 0444, qfprom_show_authenticate, NULL),
-	__ATTR(read_version, 0200, NULL, store_read_commit_version),
-	__ATTR(version_commit, 0200, NULL, store_version_commit),
+static const struct qfprom_node_cfg ipq9574_qfprom_node_cfg = {
+	.is_rlbk_support	=	true,
+	.secure_boot_fuse_addr	=	0,
 };
 
-static struct device_attribute qfprom_attrs_ipq5424[] = {
+static const struct qfprom_node_cfg ipq5332_qfprom_node_cfg = {
+	.is_rlbk_support	=	true,
+	.secure_boot_fuse_addr	=	0,
+};
+
+static const struct qfprom_node_cfg ipq5424_qfprom_node_cfg = {
+	.is_rlbk_support	=	false,
+	.secure_boot_fuse_addr	=	SECURE_BOOT_FUSE_ADDR_IPQ5424,
+};
+
+static const struct qfprom_node_cfg ipq9650_qfprom_node_cfg = {
+	.is_rlbk_support	=	false,
+	.secure_boot_fuse_addr	=	SECURE_BOOT_FUSE_ADDR_IPQ9650,
+};
+
+/*
+ * Do not change the order of attributes.
+ * New types should be added at the end
+ */
+#ifdef CONFIG_QCOM_TMELCOM
+static struct device_attribute qfprom_attrs[] = {
 	__ATTR(authenticate, 0444, qfprom_show_authenticate, NULL),
 	__ATTR(tz_version, 0444, show_tz_version, NULL),
 	__ATTR(appsbl_version, 0444, show_appsbl_version, NULL),
-	__ATTR(hlos_version, 0444, show_hlos_version_tmel, NULL),
+	__ATTR(hlos_version, 0444, show_hlos_version, NULL),
 	__ATTR(devcfg_version, 0444, show_devcfg_version, NULL),
 	__ATTR(tmel_version, 0444, show_tmel_version, NULL),
 	__ATTR(xbl_sc_version, 0444, show_xbl_sc_version, NULL),
@@ -2204,30 +1426,8 @@ static struct device_attribute qfprom_attrs_ipq5424[] = {
 	__ATTR(iu_fw_version, 0444, show_iu_fw_version, NULL),
 	__ATTR(read_version, 0200, NULL, store_read_commit_version),
 	__ATTR(version_commit, 0200, NULL, store_version_commit),
-	__ATTR(rootfs_version, 0444, show_rootfs_version, NULL),
 };
-
-static struct device_attribute qfprom_attrs_ipq9650[] = {
-	__ATTR(appsbl_version, 0444, show_appsbl_version, NULL),
-	__ATTR(hlos_version, 0444, show_hlos_version_tmel, NULL),
-	__ATTR(tmel_version, 0444, show_tmel_version, NULL),
-	__ATTR(atf_version, 0444, show_atf_version, NULL),
-	__ATTR(rootfs_version, 0444, show_rootfs_version, NULL),
-	__ATTR(uboot_spl_version, 0444, show_uboot_spl_version, NULL),
-	__ATTR(qclib_ddr_version, 0444, show_qclib_ddr_version, NULL),
-	__ATTR(qcconfig_version, 0444, show_qcconfig_version, NULL),
-	__ATTR(cdsp_version, 0444, show_cdsp_version, NULL),
-	__ATTR(q6_cdsp_dtb_version, 0444, show_q6_cdsp_dtb_version, NULL),
-	__ATTR(prime_fw_version, 0444, show_prime_fw_version, NULL),
-	__ATTR(prime_model_version, 0444, show_prime_model_version, NULL),
-	__ATTR(optee_version, 0444, show_optee_version, NULL),
-	__ATTR(prime_model_oem_version, 0444, show_prime_model_oem_version, NULL),
-	__ATTR(authenticate, 0444, qfprom_show_authenticate, NULL),
-	__ATTR(read_version, 0200, NULL, store_read_commit_version),
-	__ATTR(version_commit, 0200, NULL, store_version_commit),
-};
-
-/* sysfs attributes (non-TMELCOM) */
+#else
 static struct device_attribute qfprom_attrs[] = {
 	__ATTR(authenticate, 0444, qfprom_show_authenticate,
 					NULL),
@@ -2249,51 +1449,7 @@ static struct device_attribute qfprom_attrs[] = {
 					store_version_commit),
 
 };
-
-static const struct qfprom_node_cfg ipq5210_qfprom_node_cfg = {
-	.is_rlbk_support	=	false,
-	.secure_boot_fuse_addr	=	SECURE_BOOT_FUSE_ADDR_IPQ5210,
-	.sw_id_list		=	sw_id_list_ipq5210,
-	.sw_id_list_size	=	sizeof(sw_id_list_ipq5210),
-	.qfprom_attrs		=	qfprom_attrs_ipq5210,
-	.qfprom_attrs_count	=	ARRAY_SIZE(qfprom_attrs_ipq5210),
-};
-
-static const struct qfprom_node_cfg ipq5332_qfprom_node_cfg = {
-	.is_rlbk_support	=	true,
-	.secure_boot_fuse_addr	=	0,
-	.sw_id_list		=	sw_id_list,
-	.sw_id_list_size	=	ARRAY_SIZE(sw_id_list),
-	.qfprom_attrs		=	qfprom_attrs,
-	.qfprom_attrs_count	=	ARRAY_SIZE(qfprom_attrs),
-};
-
-static const struct qfprom_node_cfg ipq5424_qfprom_node_cfg = {
-	.is_rlbk_support	=	false,
-	.secure_boot_fuse_addr	=	SECURE_BOOT_FUSE_ADDR_IPQ5424,
-	.sw_id_list		=	sw_id_list_ipq5424,
-	.sw_id_list_size	=	sizeof(sw_id_list_ipq5424),
-	.qfprom_attrs		=	qfprom_attrs_ipq5424,
-	.qfprom_attrs_count	=	ARRAY_SIZE(qfprom_attrs_ipq5424),
-};
-
-static const struct qfprom_node_cfg ipq9574_qfprom_node_cfg = {
-	.is_rlbk_support	=	true,
-	.secure_boot_fuse_addr	=	0,
-	.sw_id_list		=	sw_id_list,
-	.sw_id_list_size	=	ARRAY_SIZE(sw_id_list),
-	.qfprom_attrs		=	qfprom_attrs,
-	.qfprom_attrs_count	=	ARRAY_SIZE(qfprom_attrs),
-};
-
-static const struct qfprom_node_cfg ipq9650_qfprom_node_cfg = {
-	.is_rlbk_support	=	false,
-	.secure_boot_fuse_addr	=	SECURE_BOOT_FUSE_ADDR_IPQ9650,
-	.sw_id_list		=	sw_id_list_ipq9650,
-	.sw_id_list_size	=	sizeof(sw_id_list_ipq9650),
-	.qfprom_attrs		=	qfprom_attrs_ipq9650,
-	.qfprom_attrs_count	=	ARRAY_SIZE(qfprom_attrs_ipq9650),
-};
+#endif
 
 static struct bus_type qfprom_subsys = {
 	.name = "qfprom",
@@ -2312,10 +1468,10 @@ static int __init qfprom_create_files(int size, int16_t sw_bitmap,
 	int err;
 	int sw_bit;
 	/* authenticate sysfs entry is mandatory */
-	err = device_create_file(&device_qfprom, &cfg->qfprom_attrs[0]);
+	err = device_create_file(&device_qfprom, &qfprom_attrs[0]);
 	if (err) {
 		pr_err("%s: device_create_file(%s)=%d\n",
-			__func__, cfg->qfprom_attrs[0].attr.name, err);
+			__func__, qfprom_attrs[0].attr.name, err);
 		return err;
 	}
 
@@ -2323,8 +1479,8 @@ static int __init qfprom_create_files(int size, int16_t sw_bitmap,
 		return 0;
 
 	for (i = 1; i < size; i++) {
-		if (strncmp(cfg->qfprom_attrs[i].attr.name, "version_commit",
-			   strlen(cfg->qfprom_attrs[i].attr.name))) {
+		if(strncmp(qfprom_attrs[i].attr.name, "version_commit",
+			   strlen(qfprom_attrs[i].attr.name))) {
 			/*
 			* Following is the BitMap adapted:
 			* SBL:0 TZ:1 APPSBL:2 HLOS:3 RPM:4. New types should
@@ -2336,17 +1492,17 @@ static int __init qfprom_create_files(int size, int16_t sw_bitmap,
 				if (!(sw_bitmap & (1 << sw_bit)))
 					break;
 			}
-			err = device_create_file(&device_qfprom, &cfg->qfprom_attrs[i]);
+			err = device_create_file(&device_qfprom, &qfprom_attrs[i]);
 			if (err) {
 				pr_err("%s: device_create_file(%s)=%d\n",
-					__func__, cfg->qfprom_attrs[i].attr.name, err);
+					__func__, qfprom_attrs[i].attr.name, err);
 				return err;
 			}
 		} else if (version_commit_enable) {
-			err = device_create_file(&device_qfprom, &cfg->qfprom_attrs[i]);
+			err = device_create_file(&device_qfprom, &qfprom_attrs[i]);
 			if (err) {
 				pr_err("%s: device_create_file(%s)=%d\n",
-					__func__, cfg->qfprom_attrs[i].attr.name, err);
+					__func__, qfprom_attrs[i].attr.name, err);
 				return err;
 			}
 		}
@@ -2420,6 +1576,8 @@ static int qfprom_probe(struct platform_device *pdev)
 		return err;
 	}
 
+	global_qfprom_cfg = cfg;
+
 	err = device_register(&device_qfprom);
 	if (err) {
 		pr_err("Could not register device %s, err=%d\n",
@@ -2428,8 +1586,6 @@ static int qfprom_probe(struct platform_device *pdev)
 		return err;
 	}
 
-	dev_set_drvdata(&device_qfprom, (void *)cfg);
-
 	/*
 	 * Registering sec_auth under "/sys/sec_authenticate"
 	   only if board is secured
@@ -2437,7 +1593,7 @@ static int qfprom_probe(struct platform_device *pdev)
 	if (qcom_qfprom_show_auth_available())
 		ret = qcom_qfprom_show_authenticate();
 	else
-		ret = qcom_qfprom_show_authenticate_tmel(&device_qfprom);
+		ret = qcom_qfprom_show_authenticate_tmel(global_qfprom_cfg);
 
 	if (ret < 0)
 		return ret;
@@ -2448,17 +1604,24 @@ static int qfprom_probe(struct platform_device *pdev)
 		if (err)
 			scm_cmd_id = QCOM_KERNEL_AUTH_CMD;
 
-		sec_kobj = kobject_create_and_add("sec_upgrade", NULL);
-		if (!sec_kobj) {
-			pr_info("Failed to register sec_upgrade sysfs\n");
-			return -ENOMEM;
-		}
+		/*
+		 * Checking if secure sysupgrade scm_call is supported
+		 */
+		if (!qcom_scm_sec_auth_available(scm_cmd_id)) {
+			pr_info("qcom_scm_sec_auth_available is not supported\n");
+		} else {
+			sec_kobj = kobject_create_and_add("sec_upgrade", NULL);
+			if (!sec_kobj) {
+				pr_info("Failed to register sec_upgrade sysfs\n");
+				return -ENOMEM;
+			}
 
-		err = sysfs_create_file(sec_kobj, &sec_attr.attr);
-		if (err) {
-			pr_info("Failed to register sec_auth sysfs\n");
-			kobject_put(sec_kobj);
-			sec_kobj = NULL;
+			err = sysfs_create_file(sec_kobj, &sec_attr.attr);
+			if (err) {
+				pr_info("Failed to register sec_auth sysfs\n");
+				kobject_put(sec_kobj);
+				sec_kobj = NULL;
+			}
 		}
 
 		if (sec_kobj) {
@@ -2505,7 +1668,7 @@ static int qfprom_probe(struct platform_device *pdev)
 
 	/* Error values are printed in qfprom_create_files API. Skipping the
 	   return value check to proceed with creating the next sysfs entry */
-	err = qfprom_create_files(cfg->qfprom_attrs_count, sw_bitmap, cfg);
+	err = qfprom_create_files(ARRAY_SIZE(qfprom_attrs), sw_bitmap, cfg);
 	if (err) {
 		pr_err("%s: device_create_file with error %d\n",
 			__func__, err);
@@ -2516,17 +1679,14 @@ static int qfprom_probe(struct platform_device *pdev)
 static const struct of_device_id qcom_qfprom_dt_match[] = {
 	{ .compatible = "qcom,qfprom-sec",},
 	{
-		.compatible = "qcom,qfprom-ipq5210-sec",
-		.data = (void *)&ipq5210_qfprom_node_cfg,
+		.compatible = "qcom,qfprom-ipq9574-sec",
+		.data = (void *)&ipq9574_qfprom_node_cfg,
 	}, {
 		.compatible = "qcom,qfprom-ipq5332-sec",
 		.data = (void *)&ipq5332_qfprom_node_cfg,
 	}, {
 		.compatible = "qcom,qfprom-ipq5424-sec",
 		.data = (void *)&ipq5424_qfprom_node_cfg,
-	}, {
-		.compatible = "qcom,qfprom-ipq9574-sec",
-		.data = (void *)&ipq9574_qfprom_node_cfg,
 	}, {
 		.compatible = "qcom,qfprom-ipq9650-sec",
 		.data = (void *)&ipq9650_qfprom_node_cfg,

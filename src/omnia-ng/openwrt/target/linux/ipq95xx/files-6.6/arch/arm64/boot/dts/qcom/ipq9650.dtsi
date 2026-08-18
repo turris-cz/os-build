@@ -104,7 +104,6 @@
 			reg = <0x0>;
 			enable-method = "psci";
 			next-level-cache = <&L2_0>;
-			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&apss_clk APSS_SILVER_CORE_CLK>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu0_opp_table>;
@@ -129,7 +128,6 @@
 			reg = <0x100>;
 			enable-method = "psci";
 			next-level-cache = <&L2_100>;
-			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&apss_clk APSS_SILVER_CORE_CLK>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu0_opp_table>;
@@ -149,7 +147,6 @@
 			reg = <0x200>;
 			enable-method = "psci";
 			next-level-cache = <&L2_200>;
-			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&apss_clk APSS_SILVER_CORE_CLK>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu0_opp_table>;
@@ -169,7 +166,6 @@
 			reg = <0x300>;
 			enable-method = "psci";
 			next-level-cache = <&L2_300>;
-			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&apss_clk APSS_SILVER_CORE_CLK>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu0_opp_table>;
@@ -189,7 +185,6 @@
 			reg = <0x400>;
 			enable-method = "psci";
 			next-level-cache = <&L2_400>;
-			cpu-idle-states = <&big_cpu_sleep_0>;
 			clocks = <&apss_clk APSS_GOLD_CORE_CLK>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu4_opp_table>;
@@ -225,33 +220,6 @@
 					cpu = <&CPU4>;
 				};
 			};
-		};
-
-		idle-states {
-			entry-method = "psci";
-
-			little_cpu_sleep_0: silver-c3 { /* C3 */
-				compatible = "arm,idle-state";
-				idle-state-name = "little-power-down";
-				arm,psci-suspend-param = <0x40000003>;
-				entry-latency-us = <549>;
-				exit-latency-us = <901>;
-				min-residency-us = <1774>;
-				local-timer-stop;
-				status = "disabled";
-			};
-
-			big_cpu_sleep_0: gold-c3 { /* C3 */
-				compatible = "arm,idle-state";
-				idle-state-name = "big-power-down";
-				arm,psci-suspend-param = <0x40000003>;
-				entry-latency-us = <523>;
-				exit-latency-us = <1244>;
-				min-residency-us = <2207>;
-				local-timer-stop;
-				status = "disabled";
-			};
-
 		};
 	};
 
@@ -377,11 +345,6 @@
 		compatible = "qcom,tmel-log-ipq9650";
 	};
 
-	qcom,ipq-debug {
-		compatible = "qcom,ipq-debug-ipq9650";
-		qcom,tcsr-reset-reasons = <&tcsr 0x2f00c>;
-	};
-
 	memory@80000000 {
 		device_type = "memory";
 		/* We expect the bootloader to fill in the size */
@@ -408,9 +371,6 @@
 	psci {
 		compatible = "arm,psci-1.0";
 		method = "smc";
-		reset-types {
-			mode-edl = <0 0x1>;
-		};
 	};
 
 	qti,tfa-optee-log {
@@ -420,23 +380,10 @@
 		optee-diag-info =<&optee_diag_buf>;
 	};
 
-	qseecom: qseecom {
-		compatible = "ipq9650-qseecom";
-	};
-
 	reserved-memory {
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
-
-		system_cma: linux,cma {
-			compatible = "shared-dma-pool";
-			alloc-ranges = <0x0 0x00000000 0x0 0xffffffff>;
-			reusable;
-			alignment = <0x0 0x400000>;
-			size = <0x0 0x4000000>;
-			linux,cma-default;
-		};
 
 		bootloader@8a100000 {
 			reg = <0x0 0x8a100000 0x0 0x400000>;
@@ -502,40 +449,10 @@
 			no-map;
 			size = <0x0 0x00100000>;	/* 1MB */
 		};
-
-		uio_firmware: uio_firmware@0 {
-			compatible = "qcom,debug-uio-firmware";
-			size = <0x0 0x2000>;
-			no-map;
-		};
-
-		uio_host: uio_host@0 {
-			compatible = "qcom,debug-uio-host";
-			size = <0x0 0x2000>;
-			no-map;
-		};
-
-		uio_nss: uio_nss@0 {
-			compatible = "qcom,debug-uio-nss";
-			size = <0x0 0x2000>;
-			no-map;
-		};
-	};
-
-	license_manager: license_manager {
-		compatible = "qti,license-manager-service";
-		tmel-bounded;
-		ep-tmel-bounded;
-		status="okay";
 	};
 
 	sysregister {
 		compatible = "qcom,sysregister";
-		reg-names = "bootcount", "force_inactive";
-		reg-access-type = "syscon", "syscon";
-		reg-phandle = <&imem>, <&imem>;
-		reg-offset = <0xC8>, <0xCC>;
-		reg-bit-position = <0xffffffff>, <0xffffffff>;
 	};
 
 	soc@0 {
@@ -548,16 +465,6 @@
 		qfprom {
 			compatible = "qcom,qfprom-ipq9650-sec";
 			version-commit-enable = <0x1>;
-		};
-
-		eud@78000 {
-			compatible = "qcom,sc7280-eud","qcom,eud";
-			reg = <0x00078000 0x2000>,
-			      <0x0007a000 0x1000>;
-			interrupts = <GIC_SPI 415 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&gcc GCC_USB0_PHY_CFG_AHB_CLK>;
-			clock-names = "eud_ahb2phy_clk";
-			status = "disabled";
 		};
 
 		tsens: thermal-sensor@4a9000 {
@@ -574,32 +481,6 @@
 			interrupt-names = "combined";
 			#thermal-sensor-cells = <1>;
 			status = "okay";
-		};
-
-		cdsp_power: cdsp-power@4AE000 {
-			compatible = "qcom,cdsp-power";
-			reg = <0x004AE000 0x1000>,
-			      <0x26018018 0x4>;
-			reg-names = "mpm", "rscc";
-
-			interrupts-extended = <&intc GIC_SPI 65 IRQ_TYPE_EDGE_RISING>,
-					      <&ipcc IPCC_MPROC_NSP IPCC_MPROC_SIGNAL_PING
-					      IRQ_TYPE_EDGE_RISING>;
-			interrupt-names = "lpm", "dcvs";
-
-			mboxes = <&ipcc IPCC_MPROC_NSP IPCC_MPROC_SIGNAL_PING>;
-
-			qcom,smem-item = <503>;
-
-			regulators {
-				cdsp_vdd_cx: cdsp-vdd-cx {
-					regulator-name = "cdsp-vdd-cx";
-				};
-
-				cdsp_vdd_mx: cdsp-vdd-mx {
-					regulator-name = "cdsp-vdd-mx";
-				};
-			};
 		};
 
 		efuse@a4000 {
@@ -690,89 +571,9 @@
 				bits = <0 8>;
 			};
 
-			pcie4_disable: pcie4_disable@23c {
-				reg = <0x23c 0x1>;
-				bits = <0 1>;
-			};
-
-			pcie0_disable: pcie0_disable@244 {
-				reg = <0x244 0x1>;
-				bits = <0 1>;
-			};
-
-			pcie1_disable: pcie1_disable@24c {
-				reg = <0x24c 0x1>;
-				bits = <0 1>;
-			};
-
-			pcie2_disable: pcie2_disable@254 {
-				reg = <0x254 0x1>;
-				bits = <0 1>;
-			};
-
-			pcie3_disable: pcie3_disable@25c {
-				reg = <0x25c 0x1>;
-				bits = <0 1>;
-			};
-
-			uniphy0_disable: uniphy0_disable@264 {
-				reg = <0x264 0x1>;
-				bits = <0 1>;
-			};
-
-			uniphy1_disable: uniphy1_disable@26c {
-				reg = <0x26c 0x1>;
-				bits = <0 1>;
-			};
-
-			uniphy1_speed: uniphy1_speed@26c {
-				reg = <0x26c 0x1>;
-				bits = <1 1>;
-			};
-
-			uniphy2_disable: uniphy2_disable@274 {
-				reg = <0x274 0x1>;
-				bits = <0 1>;
-			};
-
-			uniphy2_speed: uniphy2_speed@274 {
-				reg = <0x274 0x1>;
-				bits = <1 1>;
-			};
-
-			audio_disable: audio_disable@27c {
-				reg = <0x27c 0x1>;
-				bits = <0 1>;
-			};
-
-			nss_disable: nss_disable@284 {
-				reg = <0x284 0x1>;
-				bits = <0 1>;
-			};
-
-			usb_disable: usb_disable@28c {
-				reg = <0x28c 0x1>;
-				bits = <0 1>;
-			};
-
 			apss_cpu4_freq: apss_cpu4_freq@294 {
 				reg = <0x294 0x1>;
 				bits = <0 8>;
-			};
-
-			apss_cpu4_disable: apss_cpu4_freq@295 {
-				reg = <0x295 0x1>;
-				bits = <0 1>;
-			};
-
-			prime_disable: prime_disable@29c {
-				reg = <0x29c 0x1>;
-				bits = <0 1>;
-			};
-
-			turing_disable: turing_disable@2a4 {
-				reg = <0x2a4 0x1>;
-				bits = <0 1>;
 			};
 		};
 
@@ -1074,36 +875,6 @@
 				};
 			};
 
-			qup_uart0_default: qup-uart0-default-state {
-				qup_uart0_tx: tx-pins {
-					pins = "gpio13";
-					function = "qup_se1_l2";
-					drive-strength = <8>;
-					bias-pull-down;
-				};
-
-				qup_uart0_rx: rx-pins {
-					pins = "gpio12";
-					function = "qup_se1_l3";
-					drive-strength = <8>;
-					bias-pull-down;
-				};
-
-				qup_uart0_rfr: rfr-pins {
-					pins = "gpio10";
-					function = "qup_se1_l1";
-					drive-strength = <8>;
-					bias-pull-down;
-				};
-
-				qup_uart0_cts: cts-pins {
-					pins = "gpio11";
-					function = "qup_se1_l0";
-					drive-strength = <8>;
-					bias-pull-down;
-				};
-			};
-
 			qspi_default_state: qspi-default-state {
 				qspi_clk {
 					pins = "gpio5";
@@ -1162,43 +933,8 @@
 		};
 
 		tcsr: syscon@1938004 {
-			compatible = "qcom,tcsr-ipq9650", "syscon", "simple-mfd";
+			compatible = "qcom,tcsr-ipq9650", "syscon";
 			reg = <0x01938004 0x35ffc>;
-			#address-cells = <1>;
-			#size-cells = <1>;
-			ranges = <0x0 0x01938004 0x35ffc>;
-
-			 pwm: pwm@a010 {
-				compatible = "qcom,ipq9574-pwm";
-				reg = <0x900c 0x30>;
-				clocks = <&gcc GCC_ADSS_PWM_CLK>;
-				assigned-clocks = <&gcc GCC_ADSS_PWM_CLK>;
-				assigned-clock-rates = <100000000>;
-				pwm-npwm = <0x6>;
-				#pwm-cells = <2>;
-				status = "disabled";
-			};
-		};
-
-		gpi_dma0: dma-controller@1a00000 {
-			compatible = "qcom,ipq9650-gpi-dma", "qcom,sm6350-gpi-dma";
-			reg = <0x01a00000 0x60000>;
-			interrupts = <GIC_SPI 327 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 328 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 329 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 330 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 331 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 332 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 333 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 334 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 335 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 336 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 337 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 338 IRQ_TYPE_LEVEL_HIGH>;
-			dma-channels = <12>;
-			dma-channel-mask = <0x7f>;
-			#dma-cells = <3>;
-			qcom,gsi-standalone-init;
 		};
 
 		qupv3: geniqup@1ac0000 {
@@ -1227,13 +963,10 @@
 			};
 
 			uart0: serial@1a84000 {
-				compatible = "qcom,geni-uart";
+				compatible = "qcom,geni-debug-uart";
 				reg = <0x01a84000 0x4000>;
 				clocks = <&gcc GCC_QUPV3_WRAP_SE1_CLK>;
 				clock-names = "se";
-				dmas = <&gpi_dma0 0 1 2>,
-				       <&gpi_dma0 1 1 2>;
-				dma-names = "tx", "rx";
 				interrupts = <GIC_SPI 340 IRQ_TYPE_LEVEL_HIGH>;
 				status = "disabled";
 			};
@@ -1283,19 +1016,6 @@
 				interrupts = <GIC_SPI 343 IRQ_TYPE_LEVEL_HIGH>;
 				assigned-clocks = <&gcc GCC_QUPV3_WRAP_SE4_CLK>;
 				assigned-clock-rates = <32000000>;
-				status = "disabled";
-			};
-
-			spi1: spi@1a94000 {
-				compatible = "qcom,geni-spi";
-				reg = <0x01a94000 0x4000>;
-				clocks = <&gcc GCC_QUPV3_WRAP_SE5_CLK>;
-				clock-names = "se";
-				interrupts = <GIC_SPI 344 IRQ_TYPE_LEVEL_HIGH>;
-				assigned-clocks = <&gcc GCC_QUPV3_WRAP_SE5_CLK>;
-				assigned-clock-rates = <50000000>;
-				/* Use common SE TX FIFO depth configuration */
-				qup-tx-fifo-depth = <0x20>;
 				status = "disabled";
 			};
 
@@ -1555,15 +1275,6 @@
 			};
 		};
 
-		dcc@60ff000 {
-			compatible = "qcom,dcc-v2-ipq5332";
-			reg = <0x060ff000 0x1000>,
-			      <0x06088000 0x1000>;
-			reg-names = "dcc-base", "dcc-ram-base";
-			dcc-ram-offset = <0x8000>;
-			status = "disabled";
-		};
-
 		etm0: etm@6880000 {
 			compatible = "arm,coresight-etm4x", "arm,primecell";
 			reg = <0x06880000 0x1000>;
@@ -1709,10 +1420,7 @@
 
 		sdhc: mmc@7804000 {
 			compatible = "qcom,ipq9650-sdhci", "qcom,sdhci-msm-v5";
-			reg = <0x07804000 0x1000>,
-			      <0x07805000 0x1000>,
-			      <0x07808000 0x2000>;
-			reg-names = "hc", "cqhci", "ice";
+			reg = <0x07804000 0x1000>, <0x07805000 0x1000>;
 
 			interrupts = <GIC_SPI 116 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 119 IRQ_TYPE_LEVEL_HIGH>;
@@ -1720,18 +1428,14 @@
 
 			clocks = <&gcc GCC_SDCC1_AHB_CLK>,
 				 <&gcc GCC_SDCC1_APPS_CLK>,
-				 <&xo>,
-				 <&gcc GCC_SDCC1_ICE_CORE_CLK>;
-			clock-names = "iface", "core", "xo", "ice";
-			assigned-clocks = <&gcc GCC_SDCC1_ICE_CORE_CLK>;
-			assigned-clock-rates = <300000000>;
-			supports-cqe;
+				 <&xo>;
+			clock-names = "iface", "core", "xo";
 
 			status = "disabled";
 		};
 
 		imem: sram@8600000 {
-			compatible = "qcom,ipq9650-imem", "qcom,imem", "syscon";
+			compatible = "qcom,ipq9650-imem", "qcom,imem";
 			reg = <0x08600000 0x1000>;
 			ranges = <0 0x08600000 0x1000>;
 
@@ -1752,31 +1456,6 @@
 			 */
 			optee_diag_buf: optee-diag-buf@730 {
 				reg = <0x730 8>;
-			};
-
-			gcc-rst-status-buf@28 {
-				compatible = "qcom,ipq9650-imem-gcc-rst-status";
-				reg = <0x28 4>;
-			};
-
-			tz-reason-buf@7a4 {
-				compatible = "qcom,ipq9650-imem-tz-reason";
-				reg = <0x7a4 4>;
-			};
-
-			tme-reason-buf@7a8 {
-				compatible = "qcom,ipq9650-imem-tme-reason";
-				reg = <0x7a8 4>;
-			};
-
-			kernel-reason-buf@7ac {
-				compatible = "qcom,ipq9650-imem-kernel-reason";
-				reg = <0x7ac 4>;
-			};
-
-			sbl-reason-buf@7b0 {
-				compatible = "qcom,ipq9650-imem-sbl-reason";
-				reg = <0x7b0 4>;
 			};
 
 		};
@@ -1828,54 +1507,6 @@
 			};
 		};
 
-		lpass: lpass@0xA000000 {
-			compatible = "qca,lpass-ipq9650";
-			reg =  <0xa000000 0x3bffff>;
-			clocks = <&gcc GCC_LPASS_SWAY_CLK>,
-				  <&gcc GCC_LPASS_CORE_AXIM_CLK>,
-				  <&gcc GCC_SNOC_LPASS_CLK>,
-				  <&gcc GCC_CNOC_LPASS_CFG_CLK>;
-			clock-names = "sway", "axim", "snoc_cfg", "pcnoc";
-			resets = <&gcc GCC_LPASS_BCR>;
-			reset-names = "lpass";
-			nvmem-cells = <&audio_disable>;
-			#address-cells = <1>;
-			#size-cells = <1>;
-			ranges;
-			status = "disabled";
-
-			pcm: pcm@0xA3C0000 {
-				compatible = "qca,ipq9650-lpass-pcm";
-				reg =  <0xa3c0000 0x23014>;
-				status = "disabled";
-
-				pcm0: pcm0@0 {
-					interrupts = <0 159 IRQ_TYPE_LEVEL_HIGH>;
-					interrupt-names = "out0";
-					capture_memory = "lpm";
-					playback_memory = "lpm";
-					voice_loopback = <0>;
-					slave = <0>;
-					status = "disabled";
-				};
-
-				pcm1: pcm1@1 {
-					interrupts = <0 160 IRQ_TYPE_LEVEL_HIGH>;
-					interrupt-names = "out1";
-					capture_memory = "lpm";
-					playback_memory = "lpm";
-					voice_loopback = <0>;
-					slave = <0>;
-					status = "disabled";
-				};
-			};
-		};
-
-		pcm_lb: pcm_lb@0 {
-			compatible = "qca,ipq9650-pcm-lb";
-			status = "disabled";
-		};
-
 		intc: interrupt-controller@f200000 {
 			compatible = "arm,gic-v3";
 			reg = <0x0f200000 0x10000>, /* GICD */
@@ -1911,7 +1542,7 @@
 
 		seccrypt: qcom,seccrypt {
 			compatible = "qcom,seccrypt";
-			status = "okay";
+			status = "disabled";
 		};
 
 		tmelcom: qcom,tmelcom-qmp-client {
@@ -2163,46 +1794,45 @@
 			clock-names = "core-clk";
 
 			memory-region = <&prime_mem>;
-			nvmem-cells = <&prime_disable>;
 		};
 
 		apps_iommu: iommu@15000000 {
 			compatible = "arm,smmu-v2";
 			reg = <0x15000000 0x40000>;
 
-			interrupts = <GIC_SPI 527 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 530 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 531 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 532 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 533 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 534 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 535 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 536 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 537 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 538 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 539 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 540 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 541 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 542 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 543 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 544 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 545 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 546 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 547 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 548 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 549 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 550 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 551 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 552 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 553 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 554 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 555 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 556 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 557 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 558 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 559 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 560 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 561 IRQ_TYPE_LEVEL_HIGH>;
+			interrupts = <GIC_SPI 636 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 639 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 640 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 641 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 642 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 643 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 644 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 645 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 646 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 647 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 648 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 649 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 650 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 651 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 652 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 653 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 654 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 655 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 656 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 657 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 658 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 659 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 660 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 661 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 662 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 663 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 664 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 665 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 666 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 667 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 668 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 669 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 670 IRQ_TYPE_LEVEL_HIGH>;
 
 			#iommu-cells = <2>;
 			#global-interrupts = <1>;
@@ -2212,9 +1842,11 @@
 
 		remoteproc_cdsp: remoteproc@24000000 {
 			compatible = "qcom,ipq9650-cdsp-pas";
-			reg = <0x24000000 0x10000>;
-
-			nvmem-cells = <&turing_disable>;
+			reg = <0x26008000 0x14000>, /* Turing CC Regs */
+			      <0x26080000 0x1F000>, /* Turing TCSR */
+			      <0x26300000 0x100000>, /* Turing Q6SS */
+			      <0x01966000 0x1000>; /* TCSR regs */
+			reg-names = "turing_cc", "turing_tcsr", "q6ss", "tcsr";
 
 			/* Inputs from turing */
 			interrupts-extended = <&intc GIC_SPI 447 IRQ_TYPE_EDGE_RISING>,
@@ -2392,7 +2024,6 @@
 			num-lanes = <2>;
 			#address-cells = <3>;
 			#size-cells = <2>;
-			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 
 			ranges = <0x81000000 0 0x30200000 0x30200000 0 0x00100000>,   /* downstream I/O */
 				 <0x82000000 0 0x30300000 0x30300000 0 0x0fd00000>; /* non-prefetchable memory */
@@ -2459,30 +2090,7 @@
 			phys = <&pcie3_lanes>;
 			phy-names = "pciephy";
 
-			nvmem-cells = <&pcie3_disable>;
-
 			status = "disabled";
-			pcie3_rp {
-				reg = <0 0 0 0 0>;
-				qcom,mhi@0 {
-					reg = <0 0 0 0 0>;
-#ifdef __CONFIG_IO_COHERENCY__
-					/* Configuring IOC registers */
-					secure-reg =  <0x613008 0x130100>,
-							<0x613038 0x44410>,
-							<0x613048 0x100>,
-							<0x613050 0x8>,
-							<0x614008 0x130100>,
-							<0x614038 0x44410>,
-							<0x614048 0x100>,
-							<0x614050 0x6>,
-							<0x615008 0x130100>,
-							<0x615038 0x44410>,
-							<0x615048 0x100>,
-							<0x615050 0x7>;
-#endif
-				};
-			};
 		};
 
 		pcie2: pcie@40000000 {
@@ -2500,7 +2108,6 @@
 			#address-cells = <3>;
 			#size-cells = <2>;
 			qcom,aspm-supported;
-			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 
 			ranges = <0x81000000 0 0x40200000 0x40200000 0 0x00100000>,   /* downstream I/O */
 				 <0x82000000 0 0x40300000 0x40300000 0 0x0fd00000>; /* non-prefetchable memory */
@@ -2567,30 +2174,7 @@
 			phys = <&pcie2_lanes>;
 			phy-names = "pciephy";
 
-			nvmem-cells = <&pcie2_disable>;
-
 			status = "disabled";
-			pcie2_rp {
-				reg = <0 0 0 0 0>;
-				qcom,mhi@0 {
-					reg = <0 0 0 0 0>;
-#ifdef __CONFIG_IO_COHERENCY__
-					/* Configuring IOC registers */
-					secure-reg =  <0x613008 0x130100>,
-							<0x613038 0x44410>,
-							<0x613048 0x100>,
-							<0x613050 0x8>,
-							<0x614008 0x130100>,
-							<0x614038 0x44410>,
-							<0x614048 0x100>,
-							<0x614050 0x6>,
-							<0x615008 0x130100>,
-							<0x615038 0x44410>,
-							<0x615048 0x100>,
-							<0x615050 0x7>;
-#endif
-				};
-			};
 		};
 
 		pcie1: pcie@50000000 {
@@ -2607,7 +2191,6 @@
 			num-lanes = <2>;
 			#address-cells = <3>;
 			#size-cells = <2>;
-			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 
 			ranges = <0x81000000 0 0x50200000 0x50200000 0 0x00100000>,   /* downstream I/O */
 				 <0x82000000 0 0x50300000 0x50300000 0 0x0fd00000>; /* non-prefetchable memory */
@@ -2674,30 +2257,7 @@
 			phys = <&pcie1_lanes>;
 			phy-names = "pciephy";
 
-			nvmem-cells = <&pcie1_disable>;
-
 			status = "disabled";
-			pcie1_rp {
-				reg = <0 0 0 0 0>;
-				qcom,mhi@0 {
-					reg = <0 0 0 0 0>;
-#ifdef __CONFIG_IO_COHERENCY__
-					/* Configuring IOC registers */
-					secure-reg =  <0x613008 0x130100>,
-							<0x613038 0x44410>,
-							<0x613048 0x100>,
-							<0x613050 0x8>,
-							<0x614008 0x130100>,
-							<0x614038 0x44410>,
-							<0x614048 0x100>,
-							<0x614050 0x6>,
-							<0x615008 0x130100>,
-							<0x615038 0x44410>,
-							<0x615048 0x100>,
-							<0x615050 0x7>;
-#endif
-				};
-			};
 		};
 
 		pcie4: pcie@60000000 {
@@ -2714,7 +2274,6 @@
 			num-lanes = <1>;
 			#address-cells = <3>;
 			#size-cells = <2>;
-			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 
 			ranges = <0x81000000 0 0x60200000 0x60200000 0 0x00100000>,   /* downstream I/O */
 				 <0x82000000 0 0x60300000 0x60300000 0 0x0fd00000>; /* non-prefetchable memory */
@@ -2781,8 +2340,6 @@
 			phys = <&pcie4_lanes>;
 			phy-names = "pciephy";
 
-			nvmem-cells = <&pcie4_disable>;
-
 			status = "disabled";
 		};
 
@@ -2800,7 +2357,6 @@
 			num-lanes = <1>;
 			#address-cells = <3>;
 			#size-cells = <2>;
-			axi-halt-val = <0x1e>; /* increase halt window size to 1GB */
 
 			ranges = <0x81000000 0 0x70200000 0x70200000 0 0x00100000>,   /* downstream I/O */
 				 <0x82000000 0 0x70300000 0x70300000 0 0x0fd00000>; /* non-prefetchable memory */
@@ -2867,8 +2423,6 @@
 			phys = <&pcie0_lanes>;
 			phy-names = "pciephy";
 
-			nvmem-cells = <&pcie0_disable>;
-
 			status = "disabled";
 		};
 
@@ -2883,22 +2437,14 @@
 			assigned-clock-rates = <31250000>,
 					       <31250000>,
 					       <31250000>;
-			nvmem-cells = <&uniphy0_disable>, <&uniphy1_disable>, <&uniphy2_disable>;
-			nvmem-cell-names = "uniphy0_disable", "uniphy1_disable", "uniphy2_disable";
 		};
 
 		ess_instance: ess-instance {
 			compatible = "qcom,ess-instance";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			num_devices = <0x1>;
 
 			ess_switch: ess-switch@2a000000 {
 				compatible = "qcom,ess-switch-ipq96xx";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				reg = <0x2a000000 0x1000000>;
 				switch_access_mode = "local bus";
 				switch_cpu_bmp = <0x1>;  /* cpu port bitmap */
@@ -3431,7 +2977,7 @@
 							group@0 {
 								ucast_queue = <40>;
 								ucast_loop_pri = <32>;
-								ucast_max_pri = <16>;
+								ucast_max_pri = <8>;
 								mcast_queue = <292>;
 								mcast_loop_pri = <4>;
 								cfg = <10 0 40 0 40>;
@@ -3491,9 +3037,6 @@
 			memory-region = <&ddrq_data_region>, <&ddrq_desc_region>;
 			memory-region-names = "ddrq_data_region", "ddrq_desc_region";
 			compatible = "qcom,edma";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			reg = <0x2ad00000 0x1c5000>;
 			reg-names = "edma-reg-base";
 			resets = <&nsscc NSS_CC_PPE_EDMA_CLK_ARES>,
@@ -3576,38 +3119,15 @@
 				   "rxfill_16", "rxfill_17", "rxfill_18", "rxfill_19",
 
 				   "misc_err";
-#ifdef __CONFIG_IO_COHERENCY__
-			nss_noc{
-				prop-name = "nss_noc";
-				reg-base = <0x01D00000>;
-				reg-offset = <0x0000E038 0x44410>,/* PPE Type LUT lower bits */
-					<0x0000E008 0x100>;     /* PPE Main control lower bits */
-			};
-			nss_llcc {
-				prop-name = "llcc_cache";
-				/* denotes the data to be written into respective Cache Registers */
-				cache_val = <0x8be02>, /* RxDesc 5 & RXDESC ATTR PACKET 0 Axcache for rxdesc1 Cache registers value */
-					  <0x5f>,         /* TxCmpl 5, 0xf axcache Cache registers value */
-					  <0x2000021>,    /* Cache Index rxfill, txdesc and upidx scid 1  LUT register value */
-					  <0x222ff>,      /* AxCache txdesc, rxfill Overide register value */
-					  <0x789f>;       /* Axiw awcache 0xf and awcache up idx Ctrl register value */
-			};
-#endif
 
 		};
 
 		nss-ppe {
 			compatible = "qcom,nss-ppe";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 		};
 
 		eip: eip197@29800000 {
 			compatible = "qcom,eip";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			reg-names = "eip_pbase";
 			reg = <0x29800000 0x7ffff>;
 			reg-offset = <0x80000>;
@@ -3631,9 +3151,6 @@
 
 			dma0 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <0>;
 				interrupts = <GIC_SPI 234 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 346 IRQ_TYPE_EDGE_RISING>;
@@ -3642,9 +3159,6 @@
 
 			dma1 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <1>;
 				interrupts = <GIC_SPI 235 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 347 IRQ_TYPE_EDGE_RISING>;
@@ -3653,9 +3167,6 @@
 
 			dma2 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <2>;
 				interrupts = <GIC_SPI 236 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 348 IRQ_TYPE_EDGE_RISING>;
@@ -3664,9 +3175,6 @@
 
 			dma3 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <3>;
 				interrupts = <GIC_SPI 237 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 349 IRQ_TYPE_EDGE_RISING>;
@@ -3675,9 +3183,6 @@
 
 			dma4 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <4>;
 				interrupts = <GIC_SPI 238 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 350 IRQ_TYPE_EDGE_RISING>;
@@ -3686,9 +3191,6 @@
 
 			dma5 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <5>;
 				interrupts = <GIC_SPI 239 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 351 IRQ_TYPE_EDGE_RISING>;
@@ -3697,9 +3199,6 @@
 
 			dma6 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <6>;
 				interrupts = <GIC_SPI 240 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 352 IRQ_TYPE_EDGE_RISING>;
@@ -3708,9 +3207,6 @@
 
 			dma7 {
 				compatible = "qcom,eip-dma";
-#ifdef __CONFIG_IO_COHERENCY__
-				dma-coherent;
-#endif
 				ring-id = /bits/ 8 <7>;
 				interrupts = <GIC_SPI 241 IRQ_TYPE_EDGE_RISING>,
 					   <GIC_SPI 353 IRQ_TYPE_EDGE_RISING>;
@@ -3768,13 +3264,13 @@
 
 			trips {
 				cpu-critical {
-					temperature = <115000>;
+					temperature = <120000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
 
 				cpu0_thermal_alert: cpu-passive {
-					temperature = <100000>;
+					temperature = <110000>;
 					hysteresis = <9000>;
 					type = "passive";
 				};
@@ -3783,10 +3279,10 @@
 			cooling-maps {
 				map0 {
 					trip = <&cpu0_thermal_alert>;
-					cooling-device = <&CPU0 3 3>,
-							 <&CPU1 3 3>,
-							 <&CPU2 3 3>,
-							 <&CPU3 3 3>,
+					cooling-device = <&CPU0 2 2>,
+							 <&CPU1 2 2>,
+							 <&CPU2 2 2>,
+							 <&CPU3 2 2>,
 							 <&CPU4 2 2>;
 				};
 			};
@@ -3799,13 +3295,13 @@
 
 			trips {
 				cpu-critical {
-					temperature = <115000>;
+					temperature = <120000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
 
 				cpu-passive {
-					temperature = <100000>;
+					temperature = <110000>;
 					hysteresis = <9000>;
 					type = "passive";
 				};
@@ -3819,13 +3315,13 @@
 
 			trips {
 				cpu-critical {
-					temperature = <115000>;
+					temperature = <120000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
 
 				cpu-passive {
-					temperature = <100000>;
+					temperature = <110000>;
 					hysteresis = <9000>;
 					type = "passive";
 				};
@@ -3839,13 +3335,13 @@
 
 			trips {
 				cpu-critical {
-					temperature = <115000>;
+					temperature = <120000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
 
 				cpu-passive {
-					temperature = <100000>;
+					temperature = <110000>;
 					hysteresis = <9000>;
 					type = "passive";
 				};
@@ -3859,13 +3355,13 @@
 
 			trips {
 				cpu-critical {
-					temperature = <115000>;
+					temperature = <120000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
 
 				cpu-passive {
-					temperature = <100000>;
+					temperature = <110000>;
 					hysteresis = <9000>;
 					type = "passive";
 				};
@@ -3879,13 +3375,13 @@
 
 			trips {
 				cpu-critical {
-					temperature = <115000>;
+					temperature = <120000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
 
 				cpu-passive {
-					temperature = <100000>;
+					temperature = <110000>;
 					hysteresis = <9000>;
 					type = "passive";
 				};
@@ -3899,7 +3395,7 @@
 
 			trips {
 				turing_vxu-critical {
-					temperature = <120000>;
+					temperature = <125000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
@@ -3913,7 +3409,7 @@
 
 			trips {
 				turing_mxu-critical {
-					temperature = <120000>;
+					temperature = <125000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
@@ -3927,7 +3423,7 @@
 
 			trips {
 				noc_ss-critical {
-					temperature = <120000>;
+					temperature = <125000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
@@ -3941,7 +3437,7 @@
 
 			trips {
 				nss_top-critical {
-					temperature = <120000>;
+					temperature = <125000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};
@@ -3955,7 +3451,7 @@
 
 			trips {
 				apss_mhm-critical {
-					temperature = <120000>;
+					temperature = <125000>;
 					hysteresis = <9000>;
 					type = "critical";
 				};

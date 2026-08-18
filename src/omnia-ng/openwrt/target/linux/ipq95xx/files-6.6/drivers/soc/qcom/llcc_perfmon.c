@@ -25,7 +25,7 @@
 
 #define LLCC_PERFMON_NAME		"qcom_llcc_perfmon"
 #define MAX_CNTR			16
-#define MAX_NUMBER_OF_PORTS		12
+#define MAX_NUMBER_OF_PORTS		11
 #define MAX_FILTERS			16
 #define MAX_FILTERS_TYPE		2
 #define NUM_CHANNELS			16
@@ -1873,11 +1873,7 @@ static void beac_event_enable(struct llcc_perfmon_private *llcc_priv, bool enabl
 	prof_cfg_filter = llcc_priv->port_filter_sel[FILTER_0] & (1 << EVENT_PORT_BEAC);
 	prof_cfg1_filter1 = llcc_priv->port_filter_sel[FILTER_1] & (1 << EVENT_PORT_BEAC);
 
-#ifdef CONFIG_PINCTRL_IPQ9650
-	val = val_cfg0 = val_cfg1 = (BEAT_SCALING_BEAC << BEAT_SCALING_SHIFT);
-#else
 	val = val_cfg0 = val_cfg1 = (BEAT_SCALING << BEAT_SCALING_SHIFT);
-#endif
 	mask_val = PROF_CFG_BEAT_SCALING_MASK;
 
 	if (prof_cfg_filter || prof_cfg1_filter1) {
@@ -1901,22 +1897,13 @@ static void beac_event_enable(struct llcc_perfmon_private *llcc_priv, bool enabl
 	val |= (BYTE_SCALING << BYTE_SCALING_SHIFT) | PROF_EN;
 	mask_val0 = mask_val1 = mask_val;
 	mask_val |= PROF_CFG_BYTE_SCALING_MASK | PROF_CFG_EN_MASK | BEAC_MC_PROFTAG_MASK;
-
-#ifdef CONFIG_PINCTRL_IPQ9650
-	if (!enable) {
-		val = (BYTE_SCALING_DEF << BYTE_SCALING_SHIFT) |
-			(BEAT_SCALING_BEAC << BEAT_SCALING_SHIFT) |
-			(MC_PROFTAG_DEF << MC_PROFTAG_SHIFT);
-		val_cfg0 = val_cfg1 = BEAT_SCALING_BEAC << BEAT_SCALING_SHIFT;
-	}
-#else
 	if (!enable) {
 		val = (BYTE_SCALING_DEF << BYTE_SCALING_SHIFT) |
 			(BEAT_SCALING << BEAT_SCALING_SHIFT) |
 			(MC_PROFTAG_DEF << MC_PROFTAG_SHIFT);
 		val_cfg0 = val_cfg1 = BEAT_SCALING << BEAT_SCALING_SHIFT;
 	}
-#endif
+
 	for (mc_cnt = 0; mc_cnt < llcc_priv->num_mc; mc_cnt++) {
 		offset = BEAC0_PROF_CFG0(llcc_priv->version) + mc_cnt * BEAC_INST_OFF;
 		llcc_bcast_modify(llcc_priv, offset, val_cfg0, mask_val0);
@@ -2111,12 +2098,7 @@ static bool ewb_event_filter_config(struct llcc_perfmon_private *llcc_priv,
 
 	return true;
 }
-
-#ifdef CONFIG_PINCTRL_IPQ9650
-static struct event_port_ops ewb_port_ops __attribute__((unused)) = {
-#else
 static struct event_port_ops ewb_port_ops = {
-#endif
 	.event_config	= ewb_event_config,
 	.event_filter_config	= ewb_event_filter_config,
 };
@@ -2489,11 +2471,6 @@ static void llcc_register_event_port(struct llcc_perfmon_private *llcc_priv,
 
 	llcc_priv->port_configd = llcc_priv->port_configd + 1;
 	llcc_priv->port_ops[event_port_num] = ops;
-
-#ifdef CONFIG_PINCTRL_IPQ9650
-	if (llcc_priv->port_configd <= event_port_num)
-		llcc_priv->port_configd = event_port_num + 1;
-#endif
 }
 
 static enum hrtimer_restart llcc_perfmon_timer_handler(struct hrtimer *hrtimer)
@@ -2582,13 +2559,11 @@ static int llcc_perfmon_probe(struct platform_device *pdev)
 	llcc_register_event_port(llcc_priv, &feac_port_ops, EVENT_PORT_FEAC);
 	llcc_register_event_port(llcc_priv, &ferc_port_ops, EVENT_PORT_FERC);
 	llcc_register_event_port(llcc_priv, &fewc_port_ops, EVENT_PORT_FEWC);
-#ifndef CONFIG_PINCTRL_IPQ9650
 	/* Checking whether LLCC is on Mach 9, as BEAC is not present on Mach 9 */
 	if (llcc_priv->version < LLCC_VERSION_6)
 		llcc_register_event_port(llcc_priv, &beac_port_ops, EVENT_PORT_BEAC);
 	else
 		llcc_register_event_port(llcc_priv, &ewb_port_ops, EVENT_PORT_EWB);
-#endif
 
 	llcc_register_event_port(llcc_priv, &berc_port_ops, EVENT_PORT_BERC);
 	llcc_register_event_port(llcc_priv, &trp_port_ops, EVENT_PORT_TRP);
@@ -2596,10 +2571,6 @@ static int llcc_perfmon_probe(struct platform_device *pdev)
 	llcc_register_event_port(llcc_priv, &pmgr_port_ops, EVENT_PORT_PMGR);
 	if (llcc_priv->version >= LLCC_VERSION_5)
 		llcc_register_event_port(llcc_priv, &lcp_port_ops, EVENT_PORT_LCP);
-
-#ifdef CONFIG_PINCTRL_IPQ9650
-	llcc_register_event_port(llcc_priv, &beac_port_ops, EVENT_PORT_BEAC);
-#endif
 
 	hrtimer_init(&llcc_priv->hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	llcc_priv->hrtimer.function = llcc_perfmon_timer_handler;

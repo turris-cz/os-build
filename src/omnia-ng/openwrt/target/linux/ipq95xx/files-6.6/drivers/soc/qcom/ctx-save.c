@@ -118,88 +118,6 @@ struct minidump_metadata_list metadata_list;
 struct minidump_metadata minidump_meta_info;
 struct minidump2mem_metadata dump2mem_info;
 
-/* Crash type statistics - dynamic list for tracking combinations */
-struct crashtype_stat_entry {
-	enum minidump_crash_type crashtype;
-	int count;
-	struct list_head list;
-};
-
-static LIST_HEAD(crashtype_stats_list);
-static DEFINE_SPINLOCK(crashtype_stats_lock);
-
-/**
- * crashtype_stat_lookup - Find or create statistics entry
- * @crashtype: The crash type to look up
- *
- * Caller must hold crashtype_stats_lock.
- *
- * Return: Pointer to entry, or NULL on allocation failure
- */
-static struct crashtype_stat_entry *
-crashtype_stat_lookup(enum minidump_crash_type crashtype)
-{
-	struct crashtype_stat_entry *entry;
-
-	/* Search for existing entry */
-	list_for_each_entry(entry, &crashtype_stats_list, list) {
-		if (entry->crashtype == crashtype)
-			return entry;
-	}
-
-	/* Create new entry if not found */
-	entry = kmalloc(sizeof(*entry), GFP_ATOMIC);
-	if (entry) {
-		entry->crashtype = crashtype;
-		entry->count = 0;
-		list_add_tail(&entry->list, &crashtype_stats_list);
-	}
-
-	return entry;
-}
-
-/*
- * Update crash type statistics
- */
-static void minidump_update_crashtype_stats(enum minidump_crash_type crashtype,
-					    bool is_add)
-{
-	struct crashtype_stat_entry *entry;
-	unsigned long flags;
-	int value = is_add ? 1 : -1;
-
-	spin_lock_irqsave(&crashtype_stats_lock, flags);
-	entry = crashtype_stat_lookup(crashtype);
-	if (entry)
-		entry->count += value;
-	spin_unlock_irqrestore(&crashtype_stats_lock, flags);
-}
-
-/*
- * Format crash type statistics for error messages
- * Shows all crashtype combinations that have been used
- */
-static void minidump_format_crashtype_stats(char *buf, size_t buf_size)
-{
-	struct crashtype_stat_entry *entry;
-	int offset = 0;
-	unsigned long flags;
-
-	spin_lock_irqsave(&crashtype_stats_lock, flags);
-
-	list_for_each_entry(entry, &crashtype_stats_list, list) {
-		offset += snprintf(buf + offset, buf_size - offset,
-				   "%s0x%x: %d",
-				   offset > 0 ? ", " : "",
-				   entry->crashtype,
-				   entry->count);
-		if (offset >= buf_size)
-			break;
-	}
-
-	spin_unlock_irqrestore(&crashtype_stats_lock, flags);
-}
-
 static const struct file_operations minidump2mem_ops;
 static const struct file_operations mini_dump_ops;
 static struct class *dump_class;
@@ -367,7 +285,7 @@ static void dump2mem_workfn(struct work_struct *work)
 			!= MINIDUMP_MAGIC1_COOKIE) ||
 			(*((uint32_t *)&dump2mem_info.rsvd_mem_ptr[4])
 			!= MINIDUMP_MAGIC2_COOKIE)) {
-		pr_info("Minidump: dump2mem magic not present!\n");
+		pr_debug("Minidump: dump2mem identifier not present!\n");
 		memunmap(dump2mem_info.rsvd_mem_ptr);
 		dump2mem_info.rsvd_mem_ptr = NULL;
 		return;
@@ -481,8 +399,7 @@ static int mini_dump_open(struct inode *inode, struct file *file) {
 			}
 
 			segment->addr = cur_node->va;
-			segment->name = cur_node->name ?
-					kstrdup(cur_node->name, GFP_ATOMIC) : NULL;
+			segment->name = cur_node->name;
 			list_add_tail(&(segment->node), &(minidump.dump_segments));
 			minidump.hdr.total_size += segment->size;
 			minidump.hdr.seg_size[index] = segment->size;
@@ -520,7 +437,6 @@ static int mini_dump_release(struct inode *inode, struct file *file)
 	}
 	list_for_each_entry_safe(segment, tmp, &dfp->dump_segments, node) {
 		list_del(&segment->node);
-		kfree(segment->name);
 		kfree(segment);
 	}
 
@@ -563,7 +479,6 @@ static ssize_t mini_dump_read(struct file *file, char __user *buf,
 		copied = copied + (pending-ret);
 
 		list_del(&segment->node);
-		kfree(segment->name);
 		kfree(segment);
 	}
 
@@ -721,13 +636,10 @@ int do_dump_minidump(enum minidump_crash_type crashtype)
 	ret = wait_for_completion_timeout(&minidump_open_complete,
 					  msecs_to_jiffies(MINIDUMP_OPEN_TIMEOUT_MSECS));
 	if (ret == 0) {
-		/* Timeout occurred - userspace didn't open the device.
-		 * The device was successfully created above, so we must
-		 * destroy it before destroying the class
-		 */
+		/* Timeout occurred - userspace didn't open the device */
 		pr_err("Minidump: Timeout waiting for userspace to open device\n");
 		ret = -ETIMEDOUT;
-		goto destroy_device;
+		goto device_failed;
 	}
 
 	/* Phase 2: Wait for device close/release */
@@ -750,7 +662,6 @@ int do_dump_minidump(enum minidump_crash_type crashtype)
 	minidump.hdr.phy_addr = NULL;
 	minidump.hdr.type = NULL;
 
-destroy_device:
 	device_destroy(dump_class, MKDEV(dump_major, 0));
 
 device_failed:
@@ -911,7 +822,6 @@ int minidump_remove_segments(const uint64_t virt_addr)
 		pr_info("\nMINIDUMP: Attempt to remove an invalid VA.");
 		return 0;
 	}
-
 	spin_lock_irqsave(&tlv_msg.spinlock, flags);
 	/* Traverse Metadata list*/
 	list_for_each(pos, &metadata_list.list) {
@@ -945,10 +855,6 @@ int minidump_remove_segments(const uint64_t virt_addr)
 				       MMU_FILE_ENTRY_LEN);
 
 			minidump.hdr.num_seg--;
-
-			/* Decrement crash type statistics when removing a TLV */
-			minidump_update_crashtype_stats(cur_node->crashtype, false);
-
 			break;
 		}
 	}
@@ -1075,11 +981,6 @@ int minidump_traverse_metadata_list(const char *name, const unsigned long
 		cur_node->crashtype = crashtype;
 		minidump.hdr.num_seg++;
 
-		/* Update crash type statistics when re-using an
-		 * invalidated slot (REPLACE case).
-		 */
-		minidump_update_crashtype_stats(crashtype, true);
-
 		if (cur_node->modinfo_offset != 0) {
 		/* If the metadata list node has an entry in the Metadata file,
 		* invalidate that entry and update metadata file pointer with the
@@ -1124,14 +1025,6 @@ int minidump_traverse_metadata_list(const char *name, const unsigned long
 			sizeof(struct minidump_tlv_info) >=
 			tlv_msg.msg_buffer + tlv_msg.len) ||
 			(minidump_meta_info.mod_log_len + METADATA_FILE_ENTRY_LEN >= METADATA_FILE_SZ)) {
-		pr_err("Minidump: Buffer/Metadata file full for segment '%s' (addr=0x%lx, size=0x%lx, "
-		       "type=%d, crashtype=0x%x). Total TLV count: %d. "
-		       "TLV buffer: used=%ld, total=%u. MOD metadata: used=%ld, total=%d. "
-		       "Crashtype 0x%x consuming TLVs.\n",
-		       name ? name : "unnamed", virt_addr, size, type, crashtype,
-		       minidump.hdr.num_seg,
-		       (long)(tlv_msg.cur_msg_buffer_pos - tlv_msg.msg_buffer), tlv_msg.len,
-		       minidump_meta_info.mod_log_len, METADATA_FILE_SZ, crashtype);
 		return -ENOMEM;
 	}
 
@@ -1139,14 +1032,6 @@ int minidump_traverse_metadata_list(const char *name, const unsigned long
 			sizeof(struct minidump_tlv_info) >=
 			tlv_msg.msg_buffer + tlv_msg.len) ||
 			(minidump_meta_info.mmu_log_len + MMU_FILE_ENTRY_LEN >= MMU_FILE_SZ)) {
-		pr_err("Minidump: Buffer/MMU metadata file full for segment '%s' (addr=0x%lx, size=0x%lx, "
-		       "type=%d, crashtype=0x%x). Total TLV count: %d. "
-		       "TLV buffer: used=%ld, total=%u. MMU metadata: used=%ld, total=%d. "
-		       "Crashtype 0x%x consuming TLVs.\n",
-		       name ? name : "unnamed", virt_addr, size, type, crashtype,
-		       minidump.hdr.num_seg,
-		       (long)(tlv_msg.cur_msg_buffer_pos - tlv_msg.msg_buffer), tlv_msg.len,
-		       minidump_meta_info.mmu_log_len, MMU_FILE_SZ, crashtype);
 		return -ENOMEM;
 	}
 
@@ -1154,11 +1039,6 @@ int minidump_traverse_metadata_list(const char *name, const unsigned long
 				 kmalloc(sizeof(struct minidump_metadata_list), GFP_ATOMIC);
 
 	if (!cur_node) {
-		pr_err("Minidump: kmalloc failed for metadata list node for segment '%s' "
-		       "(addr=0x%lx, size=0x%lx, type=%d, crashtype=0x%x). "
-		       "Total TLV count: %d. Crashtype 0x%x consuming TLVs.\n",
-		       name ? name : "unnamed", virt_addr, size, type, crashtype,
-		       minidump.hdr.num_seg, crashtype);
 		return -ENOMEM;
 	}
 
@@ -1184,10 +1064,6 @@ int minidump_traverse_metadata_list(const char *name, const unsigned long
 	cur_node->tlv_offset = tlv_msg.cur_msg_buffer_pos;
 	cur_node->mmuinfo_offset = minidump_meta_info.cur_mmuinfo_offset;
 	minidump.hdr.num_seg++;
-
-	/* Update crash type statistics when adding a new TLV (APPEND case) */
-	minidump_update_crashtype_stats(crashtype, true);
-
 	spin_lock_irqsave(&tlv_msg.spinlock, flags);
 	list_add_tail(&(cur_node->list), &(metadata_list.list));
 	spin_unlock_irqrestore(&tlv_msg.spinlock, flags);
@@ -1361,19 +1237,13 @@ int minidump_fill_segments_internal(const u64 start_addr, u64 size,
 	if (replace == -EINVAL)
 		return 0;
 
-	if (replace == -ENOMEM) {
-		pr_err("Minidump: Metadata list full for segment '%s' (crashtype=0x%x)\n",
-		       name ? name : "unnamed", crashtype);
+	if (replace == -ENOMEM)
 		return replace;
-	}
 
 	ret = minidump_fill_tlv_crashdump_buffer((const uint64_t)phys_addr, size, type, replace,
 						 tlv_offset, crashtype);
-	if (ret) {
-		pr_err("Minidump: TLV crashdump buffer full for segment '%s' (crashtype=0x%x)\n",
-		       name ? name : "unnamed", crashtype);
+	if (ret)
 		return ret;
-	}
 
 	minidump_store_mmu_info(start_addr, (const unsigned long)phys_addr);
 
@@ -1408,15 +1278,7 @@ int minidump_add_segments(const u64 start_addr, u64 size, enum minidump_tlv_type
 	int ret = 0;
 
 	ret = minidump_fill_segments_internal(start_addr, size, type, name, crashtype);
-	if (ret) {
-		char crashtype_stats[128];
-		minidump_format_crashtype_stats(crashtype_stats, sizeof(crashtype_stats));
-		pr_err("Minidump: minidump_fill_segments_internal failed for segment '%s' "
-		       "(addr=0x%llx, size=0x%llx, type=%d, crashtype=0x%x) with error %d. "
-		       "Total TLV count: %d. Per-crashtype TLV counts: %s\n",
-		       name ? name : "unnamed", start_addr, size, type, crashtype, ret,
-		       minidump.hdr.num_seg, crashtype_stats);
-	} else {
+	if (!ret) {
 		if (module_name) {
 			/* traverse through the metadata module list and add entry if new module */
 			/*   passed and ignore if already module exists */
@@ -1596,79 +1458,6 @@ int minidump_store_module_info(const char *name ,const unsigned long va,
 	kfree(mod_name);
 	return 0;
 }
-
-/*
- * ctx_save_setup_uio_regions - Setup UIO reserved memory regions for minidump
- * @pdev: Platform device pointer
- *
- * This function fetches three UIO reserved memory regions from device tree
- * and adds them to minidump segments for crash dump collection.
- *
- * Return: 0 on success (errors are logged but don't stop execution)
- */
-static int ctx_save_setup_uio_regions(void)
-{
-	struct device_node *np;
-	void __iomem *base_addr;
-	struct reserved_mem *rmem;
-	u64 size;
-	int ret;
-	int i;
-
-	const struct {
-		const char *compatible;
-		const char *name;
-	} uio_regions[] = {
-		{"qcom,debug-uio-firmware", "UIO_FIRMWARE"},
-		{"qcom,debug-uio-host", "UIO_HOST"},
-		{"qcom,debug-uio-nss", "UIO_NSS"}
-	};
-
-	for (i = 0; i < ARRAY_SIZE(uio_regions); i++) {
-		np = of_find_compatible_node(NULL, NULL, uio_regions[i].compatible);
-		if (!np) {
-			pr_err("%s : %s dt node does not exist\n",
-				__func__, uio_regions[i].name);
-			continue;
-		}
-
-		rmem = of_reserved_mem_lookup(np);
-		if (!rmem) {
-			pr_err("%s : failed to get %s reserved memory\n",
-				__func__, uio_regions[i].name);
-			of_node_put(np);
-			continue;
-		}
-
-		size = rmem->size;
-
-		pr_err("%s : %s base=0x%llx size=0x%llx\n",
-			__func__, uio_regions[i].name,
-			(u64)rmem->base, (u64)size);
-
-		base_addr = ioremap(rmem->base, size);
-		if (!base_addr) {
-			pr_err("%s : %s ioremap failed\n",
-				__func__, uio_regions[i].name);
-			of_node_put(np);
-			continue;
-		}
-
-		ret = minidump_fill_segments_internal((uint64_t)(uintptr_t)base_addr,
-						      size,
-						      QCA_WDT_LOG_DUMP_TYPE_MOD,
-						      uio_regions[i].name,
-						      MINIDUMP_CRASH_TYPE_DEFAULT);
-		if (ret) {
-			pr_err("Failed to add %s to minidump: %d\n",
-				uio_regions[i].name, ret);
-		}
-
-		of_node_put(np);
-	}
-
-	return 0;
-}
 #endif /* CONFIG_QCA_MINIDUMP */
 
 /*
@@ -1717,10 +1506,6 @@ static int ctx_save_fill_log_dump_tlv(void)
 	}
 	if (ret_val)
 		return ret_val;
-#ifdef CONFIG_QCA_MINIDUMP
-	else
-		minidump_update_crashtype_stats(MINIDUMP_CRASH_TYPE_DEFAULT, true);
-#endif
 
 #ifdef CONFIG_QCA_MINIDUMP
 	minidump_get_dmesg_read_info(&dmesg_tail_lpos.start, &dmesg_tail_lpos.size);
@@ -1812,14 +1597,6 @@ static int ctx_save_fill_log_dump_tlv(void)
 		pr_err("Minidump: Crashdump buffer is full %d\n", ret_val);
 		return ret_val;
 	}
-
-	/* Setup UIO reserved memory regions for minidump */
-	ret_val = ctx_save_setup_uio_regions();
-	if (ret_val) {
-		pr_err("Minidump: failed to setup UIO regions: %d\n", ret_val);
-		return ret_val;
-	}
-
 #endif /* CONFIG_QCA_MINIDUMP */
 	if (tlv_msg.cur_msg_buffer_pos >=
 		tlv_msg.msg_buffer + tlv_msg.len)
@@ -2002,7 +1779,6 @@ static int ctx_save_panic_handler(struct notifier_block *nb,
 static struct notifier_block panic_nb = {
 	.notifier_call = ctx_save_panic_handler,
 };
-
 
 /*
  * ctx_save_setup_tmel_log_buf - Allocate and setup TMEL buffer

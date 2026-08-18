@@ -9,11 +9,6 @@
 /dts-v1/;
 
 #include "ipq9650-rdp-common.dtsi"
-#ifdef __IPQ_MEM_PROFILE_512_MB__
-#include "ipq9650-512MB-default-memory.dtsi"
-#else
-#include "ipq9650-default-memory.dtsi"
-#endif
 
 / {
 	model = "Qualcomm Technologies, Inc. IPQ9650 DB JU01";
@@ -49,7 +44,7 @@
 			i2c0: i2c@1a84000 {
 				pinctrl-0 = <&qup_i2c0_default>;
 				pinctrl-names = "default";
-				status = "okay";
+				status = "disabled";
 			};
 
 			i2c1: i2c@1a88000 {
@@ -97,7 +92,7 @@
 			i2c4: i2c@1a9c000 {
 				pinctrl-0 = <&qup_i2c4_default>;
 				pinctrl-names = "default";
-				status = "okay";
+				status = "disabled";
 			};
 
 		};
@@ -105,9 +100,6 @@
 		dp1 {
 			device_type = "network";
 			compatible = "qcom,nss-dp";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			qcom,id = <1>;
 			reg = <0x2a500000 0x4000>;
 			qcom,mactype = <1>;
@@ -124,9 +116,6 @@
 		dp2 {
 			device_type = "network";
 			compatible = "qcom,nss-dp";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			qcom,id = <2>;
 			reg = <0x2a504000 0x4000>;
 			qcom,mactype = <1>;
@@ -139,9 +128,6 @@
 		dp3 {
 			device_type = "network";
 			compatible = "qcom,nss-dp";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			qcom,id = <3>;
 			reg = <0x2a508000 0x4000>;
 			qcom,mactype = <1>;
@@ -154,9 +140,6 @@
 		dp4 {
 			device_type = "network";
 			compatible = "qcom,nss-dp";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			qcom,id = <4>;
 			reg = <0x2a50c000 0x4000>;
 			qcom,mactype = <1>;
@@ -169,9 +152,6 @@
 		dp5 {
 			device_type = "network";
 			compatible = "qcom,nss-dp";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			qcom,id = <5>;
 			reg = <0x2a510000 0x4000>;
 			qcom,mactype = <1>;
@@ -184,9 +164,6 @@
 		dp6 {
 			device_type = "network";
 			compatible = "qcom,nss-dp";
-#ifdef __CONFIG_IO_COHERENCY__
-			dma-coherent;
-#endif
 			qcom,id = <6>;
 			reg = <0x2a514000 0x4000>;
 			qcom,mactype = <1>;
@@ -194,34 +171,6 @@
 			qcom,ppe-offload-disabled = <0>;
 			clocks = <&nsscc NSS_CC_XGMAC5_PTP_REF_CLK>;
 			clock-names = "ptp";
-		};
-
-		sfp_phy1: sfp_phy@1 {
-			status = "okay";
-			compatible = "qcom,nss-phy";
-			i2c-bus = <&i2c4>;
-		};
-
-		sfp_phy2: sfp_phy@2 {
-			status = "okay";
-			compatible = "qcom,nss-phy";
-			i2c-bus = <&i2c0>;
-		};
-
-		sfp1: sfp@1 {
-			status = "okay";
-			compatible = "sff,sfp";
-			i2c-bus = <&i2c4>;
-			los-gpios = <&tlmm 46 GPIO_ACTIVE_HIGH>;
-			tx-disable-gpios = <&tlmm 15 GPIO_ACTIVE_HIGH>;
-		};
-
-		sfp2: sfp@2 {
-			status = "okay";
-			compatible = "sff,sfp";
-			i2c-bus = <&i2c0>;
-			los-gpios = <&tlmm 45 GPIO_ACTIVE_HIGH>;
-			tx-disable-gpios = <&tlmm 14 GPIO_ACTIVE_HIGH>;
 		};
 	};
 };
@@ -231,24 +180,33 @@
 };
 
 &ess_switch {
+	pinctrl-0 = <&sfp_pins>;
+	pinctrl-names = "default";
+
 	switch_mac_mode1 = <0x18>; /* mac mode for uniphy instance1 */
 	switch_mac_mode2 = <0x18>; /* mac mode for uniphy instance2 */
 
 	qcom,port_phyinfo {
 		port@4 {
 			port_id = <5>;
-			media-type = "sfp"; /* fiber mode */
-			i2c-bus = <&i2c4>;
-			sfp = <&sfp1>;
-			phy-mode = "25gbase-r";
+			forced-speed = <25000>;
+			forced-duplex = <1>;
+			fixed-link {
+				speed = <25000>;
+				full-duplex;
+				pause;
+			};
 		};
 
 		port@5 {
 			port_id = <6>;
-			media-type = "sfp"; /* fiber mode */
-			i2c-bus = <&i2c0>;
-			sfp = <&sfp2>;
-			phy-mode = "25gbase-r";
+			forced-speed = <25000>;
+			forced-duplex = <1>;
+			fixed-link {
+				speed = <25000>;
+				full-duplex;
+				pause;
+			};
 		};
 	};
 };
@@ -461,6 +419,36 @@
 			bias-pull-up;
 		};
 	};
+
+	sfp_pins: sfp-state {
+		sfp1_rx {
+			pins = "gpio46";
+			function = "rx_los10";
+			bias-disable;
+		};
+
+		sfp1_tx {
+			pins = "gpio15";
+			function = "gpio";
+			drive-strength = <8>;
+			bias-pull-down;
+			output-low;
+		};
+
+		sfp2_rx {
+			pins = "gpio45";
+			function = "rx_los20";
+			bias-disable;
+		};
+
+		sfp2_tx {
+			pins = "gpio14";
+			function = "gpio";
+			drive-strength = <8>;
+			bias-pull-down;
+			output-low;
+		};
+	};
 };
 
 &ess_uniphy {
@@ -495,4 +483,6 @@
 &remoteproc_cdsp {
 	cx-supply = <&ipq9650_s2>;
 	mx-supply = <&ipq9650_s4>;
+	/delete-property/ cx-supply;
+	/delete-property/ mx-supply;
 };

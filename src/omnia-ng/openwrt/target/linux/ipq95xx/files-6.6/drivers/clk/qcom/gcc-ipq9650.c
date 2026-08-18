@@ -116,7 +116,6 @@ static const struct clk_div_table post_div_table_gpll2_out_main[] = {
 
 static struct clk_alpha_pll_postdiv gpll2_out_main = {
 	.offset = 0x21000,
-	.post_div_shift = 8,
 	.post_div_table = post_div_table_gpll2_out_main,
 	.num_post_div = ARRAY_SIZE(post_div_table_gpll2_out_main),
 	.width = 2,
@@ -886,39 +885,6 @@ static struct clk_rcg2 gcc_sleep_clk_src = {
 	},
 };
 
-static const struct freq_tbl ftbl_gcc_lpass_sway_clk_src[] = {
-	F(133333333, P_GPLL0_OUT_MAIN, 6, 0, 0),
-	{ }
-};
-
-static struct clk_rcg2 gcc_lpass_sway_clk_src = {
-	.cmd_rcgr = 0x27004,
-	.mnd_width = 0,
-	.hid_width = 5,
-	.parent_map = gcc_parent_map_1,
-	.freq_tbl = ftbl_gcc_lpass_sway_clk_src,
-	.clkr.hw.init = &(const struct clk_init_data) {
-		.name = "gcc_lpass_sway_clk_src",
-		.parent_data = gcc_parent_data_1,
-		.num_parents = ARRAY_SIZE(gcc_parent_data_1),
-		.ops = &clk_rcg2_ops,
-	},
-};
-
-static struct clk_rcg2 gcc_lpass_axim_clk_src = {
-	.cmd_rcgr = 0x2700c,
-	.mnd_width = 0,
-	.hid_width = 5,
-	.parent_map = gcc_parent_map_1,
-	.freq_tbl = ftbl_gcc_lpass_sway_clk_src,
-	.clkr.hw.init = &(const struct clk_init_data) {
-		.name = "gcc_lpass_axim_clk_src",
-		.parent_data = gcc_parent_data_1,
-		.num_parents = ARRAY_SIZE(gcc_parent_data_1),
-		.ops = &clk_rcg2_ops,
-	},
-};
-
 static const struct freq_tbl ftbl_gcc_qpic_io_macro_clk_src[] = {
 	F(24000000, P_XO, 1, 0, 0),
 	F(100000000, P_GPLL0_OUT_MAIN, 8, 0, 0),
@@ -1361,7 +1327,7 @@ static struct clk_branch gcc_anoc_pcie1_2lane_m_clk = {
 				&gcc_pcie1_axi_m_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
+			.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1379,7 +1345,7 @@ static struct clk_branch gcc_anoc_pcie1_2lane_s_clk = {
 				&gcc_pcie1_axi_s_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
+			.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1397,7 +1363,7 @@ static struct clk_branch gcc_anoc_pcie2_2lane_m_clk = {
 				&gcc_pcie2_axi_m_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
+			.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1415,7 +1381,7 @@ static struct clk_branch gcc_anoc_pcie2_2lane_s_clk = {
 				&gcc_pcie2_axi_s_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
+			.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1433,7 +1399,7 @@ static struct clk_branch gcc_anoc_pcie3_2lane_m_clk = {
 				&gcc_pcie3_axi_m_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
+			.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1451,7 +1417,7 @@ static struct clk_branch gcc_anoc_pcie3_2lane_s_clk = {
 				&gcc_pcie3_axi_s_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
+			.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -2512,24 +2478,6 @@ static struct clk_branch gcc_pcie_cmn_ldo_clk = {
 	},
 };
 
-static struct clk_branch gcc_refgen_cmn_uphy_core_clk = {
-	.halt_reg = 0x2300c,
-	.halt_check = BRANCH_HALT,
-	.clkr = {
-		.enable_reg = 0x2300c,
-		.enable_mask = BIT(0),
-		.hw.init = &(const struct clk_init_data) {
-			.name = "gcc_refgen_cmn_uphy_core_clk",
-			.parent_hws = (const struct clk_hw*[]) {
-				&gcc_refgen_core_clk_src.clkr.hw,
-			},
-			.num_parents = 1,
-			.flags = CLK_IS_CRITICAL,
-			.ops = &clk_branch2_ops,
-		},
-	},
-};
-
 static struct clk_branch gcc_primess_ahbm_clk = {
 	.halt_reg = 0x26038,
 	.halt_check = BRANCH_HALT_VOTED,
@@ -2988,24 +2936,6 @@ static struct clk_branch gcc_refgen_pcie_hclk = {
 	},
 };
 
-static struct clk_branch gcc_refgen_cmn_uphy_hclk = {
-	.halt_reg = 0x23010,
-	.halt_check = BRANCH_HALT_VOTED,
-	.clkr = {
-		.enable_reg = 0x23010,
-		.enable_mask = BIT(0),
-		.hw.init = &(const struct clk_init_data) {
-			.name = "gcc_refgen_cmn_uphy_hclk",
-			.parent_hws = (const struct clk_hw*[]) {
-				&gcc_pcnoc_bfdcd_clk_src.clkr.hw,
-			},
-			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
-			.ops = &clk_branch2_ops,
-		},
-	},
-};
-
 static struct clk_branch gcc_sdcc1_ahb_clk = {
 	.halt_reg = 0x3303c,
 	.halt_check = BRANCH_HALT,
@@ -3409,7 +3339,7 @@ static struct clk_branch gcc_usb_cmn_hclk = {
 				&gcc_pcnoc_bfdcd_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
+			.flags = CLK_SET_RATE_PARENT,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -3427,79 +3357,6 @@ static struct clk_branch gcc_usb_cmn_ldo_clk = {
 				&gcc_refgen_core_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_IS_CRITICAL,
-			.ops = &clk_branch2_ops,
-		},
-	},
-};
-
-static struct clk_branch gcc_snoc_lpass_clk = {
-	.halt_reg = 0x2e044,
-	.halt_check = BRANCH_HALT,
-	.clkr = {
-		.enable_reg = 0x2e044,
-		.enable_mask = BIT(0),
-		.hw.init = &(const struct clk_init_data) {
-			.name = "gcc_snoc_lpass_clk",
-			.parent_hws = (const struct clk_hw*[]) {
-				&gcc_lpass_axim_clk_src.clkr.hw,
-			},
-			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
-			.ops = &clk_branch2_ops,
-		},
-	},
-};
-
-static struct clk_branch gcc_lpass_sway_clk = {
-	.halt_reg = 0x27014,
-	.halt_check = BRANCH_HALT,
-	.clkr = {
-		.enable_reg = 0x27014,
-		.enable_mask = BIT(0),
-		.hw.init = &(const struct clk_init_data) {
-			.name = "gcc_lpass_sway_clk",
-			.parent_hws = (const struct clk_hw*[]) {
-				&gcc_lpass_sway_clk_src.clkr.hw,
-			},
-			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
-			.ops = &clk_branch2_ops,
-		},
-	},
-};
-
-static struct clk_branch gcc_cnoc_lpass_cfg_clk = {
-	.halt_reg = 0x31080,
-	.halt_check = BRANCH_HALT,
-	.clkr = {
-		.enable_reg = 0x31080,
-		.enable_mask = BIT(0),
-		.hw.init = &(const struct clk_init_data) {
-			.name = "gcc_cnoc_lpass_cfg_clk",
-			.parent_hws = (const struct clk_hw*[]) {
-				&gcc_lpass_sway_clk_src.clkr.hw,
-			},
-			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
-			.ops = &clk_branch2_ops,
-		},
-	},
-};
-
-static struct clk_branch gcc_lpass_core_axim_clk = {
-	.halt_reg = 0x27018,
-	.halt_check = BRANCH_HALT,
-	.clkr = {
-		.enable_reg = 0x27018,
-		.enable_mask = BIT(0),
-		.hw.init = &(const struct clk_init_data) {
-			.name = "gcc_lpass_core_axim_clk",
-			.parent_hws = (const struct clk_hw*[]) {
-				&gcc_lpass_axim_clk_src.clkr.hw,
-			},
-			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -3520,11 +3377,6 @@ static struct clk_regmap *gcc_ipq9650_clocks[] = {
 	[GCC_ANOC_PCIE4_1LANE_S_CLK] = &gcc_anoc_pcie4_1lane_s_clk.clkr,
 	[GCC_CMN_12GPLL_AHB_CLK] = &gcc_cmn_12gpll_ahb_clk.clkr,
 	[GCC_CMN_12GPLL_SYS_CLK] = &gcc_cmn_12gpll_sys_clk.clkr,
-	[GCC_CNOC_LPASS_CFG_CLK] = &gcc_cnoc_lpass_cfg_clk.clkr,
-	[GCC_LPASS_AXIM_CLK_SRC] = &gcc_lpass_axim_clk_src.clkr,
-	[GCC_LPASS_CORE_AXIM_CLK] = &gcc_lpass_core_axim_clk.clkr,
-	[GCC_LPASS_SWAY_CLK] = &gcc_lpass_sway_clk.clkr,
-	[GCC_LPASS_SWAY_CLK_SRC] = &gcc_lpass_sway_clk_src.clkr,
 	[GCC_MDIO_AHB_CLK] = &gcc_mdio_ahb_clk.clkr,
 	[GCC_NSS_TS_CLK] = &gcc_nss_ts_clk.clkr,
 	[GCC_NSS_TS_CLK_SRC] = &gcc_nss_ts_clk_src.clkr,
@@ -3650,7 +3502,6 @@ static struct clk_regmap *gcc_ipq9650_clocks[] = {
 	[GCC_SDCC1_ICE_CORE_CLK] = &gcc_sdcc1_ice_core_clk.clkr,
 	[GCC_SDCC1_ICE_CORE_CLK_SRC] = &gcc_sdcc1_ice_core_clk_src.clkr,
 	[GCC_SLEEP_CLK_SRC] = &gcc_sleep_clk_src.clkr,
-	[GCC_SNOC_LPASS_CLK] = &gcc_snoc_lpass_clk.clkr,
 	[GCC_SNOC_USB_CLK] = &gcc_snoc_usb_clk.clkr,
 	[GCC_SYSTEM_NOC_BFDCD_CLK_SRC] = &gcc_system_noc_bfdcd_clk_src.clkr,
 	[GCC_UNIPHY0_AHB_CLK] = &gcc_uniphy0_ahb_clk.clkr,
@@ -3686,8 +3537,6 @@ static struct clk_regmap *gcc_ipq9650_clocks[] = {
 	[GPLL2] = &gpll2.clkr,
 	[GPLL2_OUT_MAIN] = &gpll2_out_main.clkr,
 	[GPLL4] = &gpll4.clkr,
-	[GCC_REFGEN_CMN_UPHY_HCLK] = &gcc_refgen_cmn_uphy_hclk.clkr,
-	[GCC_REFGEN_CMN_UPHY_CORE_CLK] = &gcc_refgen_cmn_uphy_core_clk.clkr,
 };
 
 static const struct qcom_reset_map gcc_ipq9650_resets[] = {
@@ -3905,7 +3754,6 @@ static const struct qcom_reset_map gcc_ipq9650_resets[] = {
 	[GCC_USB3PHY_0_PHY_BCR] = { 0x2c070 },
 	[GCC_USB_BCR] = { 0x2c000 },
 	[GCC_USB_CMN_LDO_BCR] = { 0x23034 },
-	[GCC_LPASS_BCR] = { 0x27000, 0 },
 };
 
 static const struct of_device_id gcc_ipq9650_match_table[] = {
@@ -3948,13 +3796,6 @@ static int gcc_ipq9650_probe(struct platform_device *pdev)
 	regmap = qcom_cc_map(pdev, &ipq9650_desc);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
-
-	/* Configure QDSS_STM_CFG_RCGR to 200MHz */
-	regmap_write(regmap, 0x2d010, 0x107);
-	regmap_update_bits(regmap, 0x2d00c, BIT(0), BIT(0));
-	/* Configure QDSS_TRACECLKIN_CFG_RCGR to 300MHz */
-	regmap_write(regmap, 0x2d018, 0x107);
-	regmap_update_bits(regmap, 0x2d014, BIT(0), BIT(0));
 
 	ret = qcom_cc_really_probe(&pdev->dev, &ipq9650_desc, regmap);
 	if (ret) {
