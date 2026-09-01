@@ -1,0 +1,854 @@
+From 971e3f7b2dec5a9a59863734ffab0997787effd8 Mon Sep 17 00:00:00 2001
+From: Gunaal R <quic_gunar@quicinc.com>
+Date: Tue, 1 Oct 2024 12:11:44 +0530
+Subject: [PATCH] QSDK: CP: nl80211: sync nl80211.h
+
+Sync with latest nl80211.h
+
+Patch-dependency: None
+Patch-work: None
+
+Signed-off-by: Gunaal R <quic_gunar@quicinc.com>
+---
+ include/linux/nl80211.h | 512 +++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 504 insertions(+), 8 deletions(-)
+
+--- a/include/linux/nl80211.h
++++ b/include/linux/nl80211.h
+@@ -41,6 +41,7 @@
+  */
+ 
+ #include <linux/types.h>
++#include <linux/kernel.h>
+ 
+ #define NL80211_GENL_NAME "nl80211"
+ 
+@@ -404,11 +405,13 @@
+  *	%NL80211_ATTR_MLO_LINK_ID.
+  *
+  * @NL80211_CMD_GET_BEACON: (not used)
+- * @NL80211_CMD_SET_BEACON: change the beacon on an access point interface
++ * @NL80211_CMD_UPDATE_AP: Update AP parameters which can vary at the
++ * 	runtime of BSS. change the beacon on an access point interface
+  *	using the %NL80211_ATTR_BEACON_HEAD and %NL80211_ATTR_BEACON_TAIL
+  *	attributes. For drivers that generate the beacon and probe responses
+- *	internally, the following attributes must be provided: %NL80211_ATTR_IE,
+- *	%NL80211_ATTR_IE_PROBE_RESP and %NL80211_ATTR_IE_ASSOC_RESP.
++ *	internally, the following attributes must be provided for the
++ *	beacon update: %NL80211_ATTR_IE, %NL80211_ATTR_IE_PROBE_RESP and
++ *	%NL80211_ATTR_IE_ASSOC_RESP.
+  * @NL80211_CMD_START_AP: Start AP operation on an AP interface, parameters
+  *	are like for %NL80211_CMD_SET_BEACON, and additionally parameters that
+  *	do not change are used, these include %NL80211_ATTR_BEACON_INTERVAL,
+@@ -1304,6 +1307,10 @@
+  * @NL80211_CMD_REMOVE_LINK: Remove a link from an interface. This may come
+  *	without %NL80211_ATTR_MLO_LINK_ID as an easy way to remove all links
+  *	in preparation for e.g. roaming to a regular (non-MLO) AP.
++ *	To initiate link removal procedure, set below attributes,
++ *	%NL80211_ATTR_AP_REMOVAL_COUNT - AP removal timer count(TBTT)
++ *	%NL80211_ATTR_IE - ML reconfigure Information element
++ *	Can be extended to update multiple TBTT & element(s).
+  *
+  * @NL80211_CMD_ADD_LINK_STA: Add a link to an MLD station
+  * @NL80211_CMD_MODIFY_LINK_STA: Modify a link of an MLD station
+@@ -1329,6 +1336,35 @@
+  *      %NL80211_ATTR_MLO_TTLM_ULINK attributes are used to specify the
+  *      TID to Link mapping for downlink/uplink traffic.
+  *
++ * @NL80211_CMD_ASSOC_MLO_RECONF: For a non-AP MLD station, request to
++ * 	add/remove links to/from the association.
++ *
++ * @NL80211_CMD_EPCS_CFG: EPCS configuration for a station. Used by userland to
++ * 	control EPCS configuration. Used to notify userland on the current state
++ * 	of EPCS.
++ *
++ * @NL80211_CMD_UPDATE_HE_MUEDCA_PARAMS: Updated MU-EDCA parameters from driver.
++ *	This event is used to update dynamic MU-EDCA parameters in Beacon frame,
++ *	coming from driver and now need to be reflected in Beacon frame.
++ *
++ *
++ * @NL80211_CMD_AWGN_DETECT: Once AWGN interference is detected on the operating
++ *	channel, userspace is notified with the interference bitmap using
++ *	%NL80211_ATTR_AWGN_INTERFERENCE_BITMAP
++ * @NL80211_ATTR_AWGN_INTERFERENCE_BITMAP: u32 attribute specifying the
++ *	interference bitmap of operating bandwidth for %NL80211_CMD_AWGN_DETECT
++ * @NL80211_CMD_INTERFERENCE_DETECT: Once any interference is detected on the
++ *	operating channel, userspace would be notified of it
++ *	using %NL80211_ATTR_INTERFERENCE_TYPE.
++ *
++ * @NL80211_CMD_LINK_REMOVAL_STARTED: Once first beacon with reconfiguration MLE
++ *	is sent, userspace is notified with the TBTT and TSF value to indicate
++ *	timestamp of that beacon using %NL80211_ATTR_AP_REMOVAL_COUNT and
++ *	%NL80211_ATTR_TSF respectively.
++ *
++ * @NL80211_CMD_LINK_REMOVAL_COMPLETED: Once last beacon with reconfiguration
++ *	MLE is sent, userspace is notified with completion.
++ *
+  * @NL80211_CMD_MAX: highest used command number
+  * @__NL80211_CMD_AFTER_LAST: internal use
+  */
+@@ -1352,7 +1388,8 @@ enum nl80211_commands {
+ 	NL80211_CMD_DEL_KEY,
+ 
+ 	NL80211_CMD_GET_BEACON,
+-	NL80211_CMD_SET_BEACON,
++	NL80211_CMD_UPDATE_AP,
++	NL80211_CMD_SET_BEACON = NL80211_CMD_UPDATE_AP,
+ 	NL80211_CMD_START_AP,
+ 	NL80211_CMD_NEW_BEACON = NL80211_CMD_START_AP,
+ 	NL80211_CMD_STOP_AP,
+@@ -1586,6 +1623,28 @@ enum nl80211_commands {
+ 
+ 	NL80211_CMD_SET_TID_TO_LINK_MAPPING,
+ 
++	NL80211_CMD_ASSOC_MLO_RECONF,
++	NL80211_CMD_EPCS_CFG,
++
++	NL80211_CMD_UPDATE_HE_MUEDCA_PARAMS,
++
++	/* To be Deprecated from ATH QSDK, once we upstream
++	 * NL80211_CMD_INTERFERENCE_DETECT
++	 */
++	NL80211_CMD_AWGN_DETECT,
++
++	NL80211_CMD_STOP_BGRADAR_DETECT,
++
++	NL80211_CMD_INTERFERENCE_DETECT,
++
++	NL80211_CMD_LINK_REMOVAL_STARTED,
++
++	NL80211_CMD_LINK_REMOVAL_COMPLETED,
++
++	NL80211_CMD_ERP,
++
++	NL80211_CMD_QOS_MGMT,
++
+ 	/* add new commands above here */
+ 
+ 	/* used to define NL80211_CMD_MAX below */
+@@ -1925,8 +1984,9 @@ enum nl80211_commands {
+  *	The driver must also specify support for this with the extended
+  *	features NL80211_EXT_FEATURE_BEACON_RATE_LEGACY,
+  *	NL80211_EXT_FEATURE_BEACON_RATE_HT,
+- *	NL80211_EXT_FEATURE_BEACON_RATE_VHT and
+- *	NL80211_EXT_FEATURE_BEACON_RATE_HE.
++ *	NL80211_EXT_FEATURE_BEACON_RATE_VHT,
++ *	NL80211_EXT_FEATURE_BEACON_RATE_HE and
++ *	NL80211_EXT_FEATURE_BEACON_RATE_EHT.
+  *
+  * @NL80211_ATTR_FRAME_MATCH: A binary attribute which typically must contain
+  *	at least one byte, currently used with @NL80211_CMD_REGISTER_FRAME.
+@@ -2056,6 +2116,7 @@ enum nl80211_commands {
+  *	this attribute contains the interface combinations of the first radio.
+  *	See @NL80211_ATTR_WIPHY_INTERFACE_COMBINATIONS for the global wiphy
+  *	combinations for the sum of all radios.
++ *
+  * @NL80211_ATTR_SOFTWARE_IFTYPES: Nested attribute (just like
+  *	%NL80211_ATTR_SUPPORTED_IFTYPES) containing the interface types that
+  *	are managed in software: interfaces of these types aren't subject to
+@@ -2613,6 +2674,11 @@ enum nl80211_commands {
+  *	association request when used with NL80211_CMD_NEW_STATION). Can be set
+  *	only if %NL80211_STA_FLAG_WME is set.
+  *
++ * @NL80211_ATTR_AP_PS: enable/disable AP power save.
++ * 	This attribute type is u8 and valid range is 0 to 1.
++ * 	0 for disable AP power save mode.
++ * 	1 for enable AP power save mode.
++ *
+  * @NL80211_ATTR_FTM_RESPONDER: nested attribute which user-space can include
+  *	in %NL80211_CMD_START_AP or %NL80211_CMD_SET_BEACON for fine timing
+  *	measurement (FTM) responder functionality and containing parameters as
+@@ -2871,6 +2937,79 @@ enum nl80211_commands {
+  * @NL80211_ATTR_VIF_RADIO_MASK: Bitmask of allowed radios (u32).
+  *	A value of 0 means all radios.
+  *
++ * @NL80211_ATTR_VIF_RADIO_MASK: Bitmask of allowed radios (u32).
++ * 	A value of 0 means all radios.
++ * @NL80211_ATTR_SUPPORTED_SELECTORS: supported selectors, array of
++ *     supported selectors as defined by IEEE 802.11 7.3.2.2 but without the
++ *     length restriction (at most %NL80211_MAX_SUPP_SELECTORS).
++ *     This can be used to provide a list of selectors that are implemented
++ *     by the supplicant. If not given, support for SAE_H2E is assumed.
++ *
++ * @NL80211_ATTR_MLO_RECONF_REM_LINKS: (u16) A bitmask of the links requested
++ *      to be removed from the MLO association.
++ *
++ * @NL80211_ATTR_EPCS: Flag attribute indicating that EPCS is enabled for a
++ *     station interface.
++ *
++ * @NL80211_ATTR_HE_MUEDCA_PARAMS: MU-EDCA AC parameters for the
++ *	%NL80211_CMD_UPDATE_HE_MUEDCA_PARAMS command.
++ * @NL80211_ATTR_BEACON_TX_MODE: used to configure the beacon tx mode as
++ *	staggered mode = 1 or burst mode = 2 in %NL80211_CMD_START_AP or
++ *	%NL80211_CMD_JOIN_MESH from user-space.
++ *
++ * @NL80211_ATTR_MULTI_HW_MACS: nested attribute to send the hardware mac
++ *     specific channel capabilities to user space. Drivers registering
++ *     multiple physical hardware under a wiphy can use this attribute,
++ *     see &enum nl80211_multi_hw_mac_attrs.
++ *
++ * @NL80211_ATTR_RADAR_BITMAP: (u16) RADAR bitmap where the lowest bit
++ *      corresponds to the lowest 20MHZ channel. Each bit set to 1
++ *      indicates that radar is detected in that sub-channel.
++ *
++ * @NL80211_ATTR_ADD_MULTI_CHAN: Add channel to the radio, this is used
++ *  for monitor interface (u32).
++ *
++ * @NL80211_ATTR_DEL_MULTI_CHAN: Delete channel from the radio, this is used
++ *  for monitor interface (u32).
++ *
++ * @NL80211_ATTR_RXMGMT_CRITICAL_UPDATE: Nested attribute listing the critical
++ *	update for each MLD. In each nested item, it contains attributes
++ *	defined in &enum nl80211_cu_attrs.
++ *
++ * @NL80211_ATTR_SET_CRITICAL_UPDATE: set critical update bitmap for the BSS(s)
++ *	(see &enum nl80211_set_cu_attrs).
++ *
++ * @NL80211_ATTR_CHANNEL_WIDTH_DEVICE: Device channel width (u32). Value
++ *	must be zero or twice @NL80211_ATTR_CHANNEL_WIDTH which is the
++ *	operating channel width. Minimum value is 40 MHz.
++ *
++ * @NL80211_ATTR_CENTER_FREQ_DEVICE: Device center frequency (u32). This
++ *	value must be such that the operating bandwidth is a subset of the
++ *	device bandwidth.
++ *
++ * @NL80211_ATTR_INTERFERENCE_TYPE: Different Interference Types (u32).
++ * 	This value indicates the below list of interference detected.
++ * 	1. Continous Wave Interference, it can be from a dialer phone or microwave.
++ * 	2. AWGN Interference.
++ *
++ * 	The above list is detailed in the enum nl80211_interference_type.
++ *
++ * @NL80211_ATTR_AP_REMOVAL_COUNT: (u8) TBTT count up-to which reconfiguration
++ *	MLE is sent. Also, userspace will be notified with this count once the
++ *	first beacon with reconfiguration MLE is sent.
++ *
++ * @NL80211_ATTR_TSF: (u64) TSF value when the first beacon with reconfiguration
++ *	MLE is sent.
++ *
++ * @NL80211_ATTR_RXMGMT_LINK_REMOVAL_UPDATE: This is a nested attribute for driver
++ *	supporting link removal offload feature for AP MLD. When used with
++ *	%NL80211_CMD_FRAME it contains attribute defined in %NL80211_ATTR_AP_REMOVAL_COUNT,
++ *	to send link removal params for list of MLDs. Driver adds this attribute
++ *	only for probe, assoc and reassoc request frame. User-space can use these
++ *	params to update ML reconfigure element on corresponding response frame. This
++ *	attribute is needed only on ML reconfigure offload case and it is not needed on
++ *	ML reconfigure non-offload case since user space itself has these data.
++
+  * @NUM_NL80211_ATTR: total number of nl80211_attrs available
+  * @NL80211_ATTR_MAX: highest attribute number currently defined
+  * @__NL80211_ATTR_AFTER_LAST: internal use
+@@ -3421,6 +3560,56 @@ enum nl80211_attrs {
+ 
+ 	NL80211_ATTR_VIF_RADIO_MASK,
+ 
++	NL80211_ATTR_SUPPORTED_SELECTORS,
++
++	NL80211_ATTR_MLO_RECONF_REM_LINKS,
++	NL80211_ATTR_EPCS,
++
++	NL80211_ATTR_ASSOC_MLD_EXT_CAPA_OPS,
++
++	NL80211_ATTR_WIPHY_RADIO_INDEX,
++
++	NL80211_ATTR_WIPHY_ANTENNA_GAIN,
++
++	NL80211_ATTR_HE_MUEDCA_PARAMS,
++
++	NL80211_ATTR_BEACON_TX_MODE,
++
++	NL80211_ATTR_STA_MGMT_RTS_CTS_CONFIG,
++
++	NL80211_ATTR_AWGN_INTERFERENCE_BITMAP,
++
++	NL80211_ATTR_6G_REG_POWER_MODE,
++
++	NL80211_ATTR_AP_PS,
++
++	NL80211_ATTR_MULTI_HW_MACS,
++
++	NL80211_ATTR_RADAR_BITMAP,
++
++	NL80211_ATTR_EHT_240MHZ_CAPABILITY,
++
++	NL80211_ATTR_RXMGMT_CRITICAL_UPDATE,
++	NL80211_ATTR_SET_CRITICAL_UPDATE,
++	NL80211_ATTR_CHANNEL_WIDTH_DEVICE,
++	NL80211_ATTR_CENTER_FREQ_DEVICE,
++	NL80211_ATTR_INTERFERENCE_TYPE,
++
++	NL80211_ATTR_AP_REMOVAL_COUNT,
++	NL80211_ATTR_TSF,
++	NL80211_ATTR_RXMGMT_LINK_REMOVAL_UPDATE,
++	NL80211_ATTR_DYNAMIC_CHAIN_MASK,
++	NL80211_ATTR_ML_MAX_REC_LINKS,
++
++	NL80211_ATTR_ERP,
++
++	NL80211_ATTR_ADVERTISED_TTLM,
++	NL80211_ATTR_ADVERTISED_TTLM_EXPEC_DUR_UPDATE,
++
++	NL80211_ATTR_QOS_MGMT,
++
++	NL80211_ATTR_6GHZ_DEVICE_DEPLOYMENT_TYPE,
++
+ 	/* add attributes here, update the policy in nl80211.c */
+ 
+ 	__NL80211_ATTR_AFTER_LAST,
+@@ -3465,6 +3654,7 @@ enum nl80211_attrs {
+ #define NL80211_WIPHY_NAME_MAXLEN		64
+ 
+ #define NL80211_MAX_SUPP_RATES			32
++#define NL80211_MAX_SUPP_SELECTORS             128
+ #define NL80211_MAX_SUPP_HT_RATES		77
+ #define NL80211_MAX_SUPP_REG_RULES		128
+ #define NL80211_TKIP_DATA_OFFSET_ENCR_KEY	0
+@@ -3481,8 +3671,9 @@ enum nl80211_attrs {
+  * present in %NL80211_CMD_GET_WIPHY response.
+  */
+ #define NL80211_MAX_NR_AKM_SUITES		2
+-#define NL80211_EHT_MIN_CAPABILITY_LEN          13
++#define NL80211_EHT_MIN_CAPABILITY_LEN          12
+ #define NL80211_EHT_MAX_CAPABILITY_LEN          51
++#define NL80211_EHT240_MAX_CAPABILITY_LEN	10
+ 
+ #define NL80211_MIN_REMAIN_ON_CHANNEL_TIME	10
+ 
+@@ -3562,6 +3753,7 @@ enum nl80211_iftype {
+  *	that support %NL80211_FEATURE_FULL_AP_CLIENT_STATE to transition a
+  *	previously added station into associated state
+  * @NL80211_STA_FLAG_SPP_AMSDU: station supports SPP A-MSDUs
++ * @NL80211_STA_FLAG_FT_AUTH: station uses FT authentication
+  * @NL80211_STA_FLAG_MAX: highest station flag number currently defined
+  * @__NL80211_STA_FLAG_AFTER_LAST: internal use
+  */
+@@ -3575,6 +3767,7 @@ enum nl80211_sta_flags {
+ 	NL80211_STA_FLAG_TDLS_PEER,
+ 	NL80211_STA_FLAG_ASSOCIATED,
+ 	NL80211_STA_FLAG_SPP_AMSDU,
++	NL80211_STA_FLAG_FT_AUTH,
+ 
+ 	/* keep last */
+ 	__NL80211_STA_FLAG_AFTER_LAST,
+@@ -3666,6 +3859,18 @@ enum nl80211_eht_gi {
+ };
+ 
+ /**
++ * enum nl80211_eht_ltf - EHT long training field
++ * @NL80211_RATE_INFO_EHT_1xLTF: 3.2 usec
++ * @NL80211_RATE_INFO_EHT_2xLTF: 6.4 usec
++ * @NL80211_RATE_INFO_EHT_4xLTF: 12.8 usec
++ */
++enum nl80211_eht_ltf {
++	NL80211_RATE_INFO_EHT_1XLTF,
++	NL80211_RATE_INFO_EHT_2XLTF,
++	NL80211_RATE_INFO_EHT_4XLTF,
++};
++
++/**
+  * enum nl80211_eht_ru_alloc - EHT RU allocation values
+  * @NL80211_RATE_INFO_EHT_RU_ALLOC_26: 26-tone RU allocation
+  * @NL80211_RATE_INFO_EHT_RU_ALLOC_52: 52-tone RU allocation
+@@ -3905,6 +4110,8 @@ enum nl80211_sta_bss_param {
+  *	of STA's association
+  * @NL80211_STA_INFO_CONNECTED_TO_AS: set to true if STA has a path to a
+  *	authentication server (u8, 0 or 1)
++ * @NL80211_STA_INFO_RX_RETRIES: number of rx packets(MPDUs) from this station
++ *	with retry bit set (u32)
+  * @__NL80211_STA_INFO_AFTER_LAST: internal
+  * @NL80211_STA_INFO_MAX: highest possible station info attribute
+  */
+@@ -3953,6 +4160,7 @@ enum nl80211_sta_info {
+ 	NL80211_STA_INFO_AIRTIME_LINK_METRIC,
+ 	NL80211_STA_INFO_ASSOC_AT_BOOTTIME,
+ 	NL80211_STA_INFO_CONNECTED_TO_AS,
++	NL80211_STA_INFO_RX_RETRIES,
+ 
+ 	/* keep last */
+ 	__NL80211_STA_INFO_AFTER_LAST,
+@@ -4191,6 +4399,28 @@ enum nl80211_band_attr {
+ 
+ #define NL80211_BAND_ATTR_HT_CAPA NL80211_BAND_ATTR_HT_CAPA
+ 
++#define NL80211_NUM_POWER_MODES_PER_IFTYPE	3
++#define GET_POWER_MODE_FOR_NON_AP_STA(pwr_mode_usr, pwr_mode_bcn)	\
++	(NL80211_NUM_POWER_MODES_PER_IFTYPE * (1 + pwr_mode_usr) + pwr_mode_bcn)
++
++#define NL80211_NUM_POWER_MODES_PER_IFTYPE	3
++#define GET_POWER_MODE_FOR_NON_AP_STA(pwr_mode_usr, pwr_mode_bcn)	\
++	(NL80211_NUM_POWER_MODES_PER_IFTYPE * (1 + pwr_mode_usr) + pwr_mode_bcn)
++
++enum nl80211_regulatory_power_modes {
++	NL80211_REG_AP_LPI,
++	NL80211_REG_AP_SP,
++	NL80211_REG_AP_VLP,
++	NL80211_REG_REGULAR_CLIENT_LPI,
++	NL80211_REG_REGULAR_CLIENT_SP,
++	NL80211_REG_REGULAR_CLIENT_VLP,
++	NL80211_REG_SUBORDINATE_CLIENT_LPI,
++	NL80211_REG_SUBORDINATE_CLIENT_SP,
++	NL80211_REG_SUBORDINATE_CLIENT_VLP,
++
++	NL80211_REG_NUM_POWER_MODES,
++};
++
+ /**
+  * enum nl80211_wmm_rule - regulatory wmm rule
+  *
+@@ -4449,6 +4679,7 @@ enum nl80211_reg_type {
+  *	If not present or 0 default CAC time will be used.
+  * @NL80211_ATTR_POWER_RULE_PSD: power spectral density (in dBm).
+  *	This could be negative.
++ * @NL80211_ATTR_REG_POWER_MODE: the regulatory power mode for 6G rules
+  * @NL80211_REG_RULE_ATTR_MAX: highest regulatory rule attribute number
+  *	currently defined
+  * @__NL80211_REG_RULE_ATTR_AFTER_LAST: internal use
+@@ -4468,6 +4699,8 @@ enum nl80211_reg_rule_attr {
+ 
+ 	NL80211_ATTR_POWER_RULE_PSD,
+ 
++	NL80211_ATTR_REG_POWER_MODE,
++
+ 	/* keep last */
+ 	__NL80211_REG_RULE_ATTR_AFTER_LAST,
+ 	NL80211_REG_RULE_ATTR_MAX = __NL80211_REG_RULE_ATTR_AFTER_LAST - 1
+@@ -4751,6 +4984,11 @@ enum nl80211_mesh_power_mode {
+ 	NL80211_MESH_POWER_MAX = __NL80211_MESH_POWER_AFTER_LAST - 1
+ };
+ 
++enum nl80211_mgmt_rts_cts_conf {
++	NL80211_MGMT_RTS_CTS_ENABLE,
++	NL80211_MGMT_RTS_CTS_DISABLE,
++};
++
+ /**
+  * enum nl80211_meshconf_params - mesh configuration parameters
+  *
+@@ -5405,6 +5643,11 @@ enum nl80211_key_attributes {
+  *	see &struct nl80211_txrate_he
+  * @NL80211_TXRATE_HE_GI: configure HE GI, 0.8us, 1.6us and 3.2us.
+  * @NL80211_TXRATE_HE_LTF: configure HE LTF, 1XLTF, 2XLTF and 4XLTF.
++ * @NL80211_TXRATE_HE_UL: HE MCS rates of connected HE STA for uplink traffic.
++ * @NL80211_TXRATE_EHT: EHT rates allowed for TX rate selection,
++ * 	see &struct nl80211_txrate_eht
++ * @NL80211_TXRATE_EHT_GI: configure EHT GI, 0.8us, 1.6us and 3.2us.
++ * @NL80211_TXRATE_EHT_LTF: configure EHT LTF, 1XLTF, 2XLTF and 4XLTF.
+  * @__NL80211_TXRATE_AFTER_LAST: internal
+  * @NL80211_TXRATE_MAX: highest TX rate attribute
+  */
+@@ -5417,6 +5660,10 @@ enum nl80211_tx_rate_attributes {
+ 	NL80211_TXRATE_HE,
+ 	NL80211_TXRATE_HE_GI,
+ 	NL80211_TXRATE_HE_LTF,
++	NL80211_TXRATE_HE_UL,
++	NL80211_TXRATE_EHT,
++	NL80211_TXRATE_EHT_GI,
++	NL80211_TXRATE_EHT_LTF,
+ 
+ 	/* keep last */
+ 	__NL80211_TXRATE_AFTER_LAST,
+@@ -5435,6 +5682,7 @@ struct nl80211_txrate_vht {
+ };
+ 
+ #define NL80211_HE_NSS_MAX		8
++#define NL80211_EHT_NSS_MAX             16
+ /**
+  * struct nl80211_txrate_he - HE MCS/NSS txrate bitmap
+  * @mcs: MCS bitmap table for each NSS (array index 0 for 1 stream, etc.)
+@@ -5450,6 +5698,14 @@ enum nl80211_txrate_gi {
+ };
+ 
+ /**
++ * struct nl80211_txrate_eht - EHT MCS/NSS txrate bitmap
++ * @mcs: MCS bitmap table for each NSS (array index 0 for 1 stream, etc.)
++ */
++struct nl80211_txrate_eht {
++	__u16 mcs[NL80211_EHT_NSS_MAX];
++};
++
++/**
+  * enum nl80211_band - Frequency band
+  * @NL80211_BAND_2GHZ: 2.4 GHz ISM band
+  * @NL80211_BAND_5GHZ: around 5 GHz band (4.9 - 5.7 GHz)
+@@ -5481,6 +5737,11 @@ enum nl80211_ps_state {
+ 	NL80211_PS_ENABLED,
+ };
+ 
++enum nl80211_mpath_change_notify {
++	NL80211_MPATH_METRIC_CHANGE,
++	NL80211_MPATH_BROKEN_NOTIFY,
++};
++
+ /**
+  * enum nl80211_attr_cqm - connection quality monitor attributes
+  * @__NL80211_ATTR_CQM_INVALID: invalid
+@@ -5525,6 +5786,7 @@ enum nl80211_attr_cqm {
+ 	NL80211_ATTR_CQM_TXE_INTVL,
+ 	NL80211_ATTR_CQM_BEACON_LOSS_EVENT,
+ 	NL80211_ATTR_CQM_RSSI_LEVEL,
++	NL80211_ATTR_CQM_MPATH_CHANGE_EVENT,
+ 
+ 	/* keep last */
+ 	__NL80211_ATTR_CQM_AFTER_LAST,
+@@ -5638,6 +5900,8 @@ enum nl80211_tid_config_attr {
+ 	NL80211_TID_CONFIG_ATTR_AMSDU_CTRL,
+ 	NL80211_TID_CONFIG_ATTR_TX_RATE_TYPE,
+ 	NL80211_TID_CONFIG_ATTR_TX_RATE,
++	NL80211_TID_CONFIG_ATTR_AMPDU_COUNT,
++	NL80211_TID_CONFIG_ATTR_AMSDU_COUNT,
+ 
+ 	/* keep last */
+ 	__NL80211_TID_CONFIG_ATTR_AFTER_LAST,
+@@ -6025,6 +6289,10 @@ enum nl80211_iface_limit_attrs {
+  * @NL80211_IFACE_COMB_BI_MIN_GCD: u32 attribute specifying the minimum GCD of
+  *	different beacon intervals supported by all the interface combinations
+  *	in this group (if not present, all beacon intervals be identical).
++ * @NL80211_IFACE_COMB_PER_HW_COMB: nested attribute specifying the interface
++ *	combination for each underlying hardware when multiple hardware are
++ *	registered under a single wiphy,
++ *	see &enum nl80211_if_combination_per_hw_comb_attrs.
+  * @NUM_NL80211_IFACE_COMB: number of attributes
+  * @MAX_NL80211_IFACE_COMB: highest attribute number
+  *
+@@ -6041,7 +6309,18 @@ enum nl80211_iface_limit_attrs {
+  *	numbers = [ #{STA} <= 1, #{P2P-client,P2P-GO} <= 3 ], max = 4
+  *	=> allows a STA plus three P2P interfaces
+  *
+- * The list of these four possibilities could completely be contained
++ *	When describing per-hw combinations, the first possibility can
++ *	further include the finer capabilities like below
++ *	hw_chan_idx = 0, numbers = [ #{STA} <= 1, #{AP} <= 1 ],
++ *	channels = 1, max = 2
++ *	=> allows a STA plus an AP interface on the underlying hw mac
++ *	   advertised at index 0 in wiphy @hw_chans array.
++ *	hw_chan_idx = 1, numbers = [ #{STA} <= 1, #{AP} <= 2 ],
++ *	channels = 1, max = 3
++ *	=> allows a STA plus two AP interfaces on the underlying hw mac
++ *	   advertised at index 1 in wiphy @hw_chans array.
++ *
++ * The list of these five possibilities could completely be contained
+  * within the %NL80211_ATTR_INTERFACE_COMBINATIONS attribute to indicate
+  * that any of these groups must match.
+  *
+@@ -6060,12 +6339,44 @@ enum nl80211_if_combination_attrs {
+ 	NL80211_IFACE_COMB_RADAR_DETECT_WIDTHS,
+ 	NL80211_IFACE_COMB_RADAR_DETECT_REGIONS,
+ 	NL80211_IFACE_COMB_BI_MIN_GCD,
++	NL80211_IFACE_COMB_PER_HW_COMB,
+ 
+ 	/* keep last */
+ 	NUM_NL80211_IFACE_COMB,
+ 	MAX_NL80211_IFACE_COMB = NUM_NL80211_IFACE_COMB - 1
+ };
+ 
++/**
++ * enum nl80211_if_combination_per_hw_comb_attrs - per-hw iface combination
++ * attributes with multi-hw radios
++ *
++ * @NL80211_IFACE_COMB_PER_HW_COMB_UNSPEC: (reserved)
++ * @NL80211_IFACE_COMB_PER_HW_COMB_HW_IDX: u8 attribute specifying the index
++ *	to the wiphy @hw_chans list for which the iface combination is being
++ *	described.
++ * @NL80211_IFACE_COMB_PER_HW_COMB_LIMITS: nested attribute containing the
++ *	limits for the given interface types, see
++ *	&enum nl80211_iface_limit_attrs.
++ * @NL80211_IFACE_COMB_PER_HW_COMB_MAXIMUM: u32 attribute giving the maximum
++ *	number of interfaces that can be created in this group. This number
++ *	does not apply to the interfaces purely managed in software.
++ * @NL80211_IFACE_COMB_PER_HW_COMB_NUM_CHANNELS: u32 attribute specifying the
++ *	number of different channels that can be used in this group.
++ * @NUM_NL80211_IFACE_COMB_PER_HW_COMB: number of attributes
++ * @MAX_NL80211_IFACE_COMB_PER_HW_COMB: highest attribute number
++ */
++enum nl80211_if_combination_per_hw_comb_attrs {
++	NL80211_IFACE_COMB_PER_HW_COMB_UNSPEC,
++	NL80211_IFACE_COMB_PER_HW_COMB_HW_IDX,
++	NL80211_IFACE_COMB_PER_HW_COMB_LIMITS,
++	NL80211_IFACE_COMB_PER_HW_COMB_MAXIMUM,
++	NL80211_IFACE_COMB_PER_HW_COMB_NUM_CHANNELS,
++
++	/* keep last */
++	NUM_NL80211_IFACE_COMB_PER_HW_COMB,
++	MAX_NL80211_IFACE_COMB_PER_HW_COMB =
++			NUM_NL80211_IFACE_COMB_PER_HW_COMB - 1
++};
+ 
+ /**
+  * enum nl80211_plink_state - state of a mesh peer link finite state machine
+@@ -6573,6 +6884,18 @@ enum nl80211_feature_flags {
+  *	(signaling and payload protected) A-MSDUs and this shall be advertised
+  *	in the RSNXE.
+  *
++ * @NL80211_EXT_FEATURE_WIDE_BAND_SCAN: Driver/device supports wide band scan
++ *	 on a frequency along with its corresponding phymode (40Mhz, 80Mhz)
++ *
++ * @NL80211_EXT_FEATURE_BEACON_RATE_EHT: Driver supports beacon rate
++ *	configuration (AP/mesh) with EHT rates.
++ *
++ * @NL80211_EXT_FEATURE_DEVICE_BW: Driver/device supports different parameters
++ *	for device bandwidth compared to the operating bandwidth.
++ *
++ * @NL80211_EXT_FEATURE_MLD_LINK_REMOVAL_OFFLOAD: Driver/device which supports
++ *	ML reconfig link removal offload.
++ *
+  * @NUM_NL80211_EXT_FEATURES: number of extended features.
+  * @MAX_NL80211_EXT_FEATURES: highest extended feature index.
+  */
+@@ -6639,6 +6962,7 @@ enum nl80211_ext_feature_index {
+ 	NL80211_EXT_FEATURE_PROT_RANGE_NEGO_AND_MEASURE,
+ 	NL80211_EXT_FEATURE_BSS_COLOR,
+ 	NL80211_EXT_FEATURE_FILS_CRYPTO_OFFLOAD,
++	NL80211_EXT_FEATURE_WIDE_BAND_SCAN,
+ 	NL80211_EXT_FEATURE_RADAR_BACKGROUND,
+ 	NL80211_EXT_FEATURE_POWERED_ADDR_CHANGE,
+ 	NL80211_EXT_FEATURE_PUNCT,
+@@ -6648,6 +6972,10 @@ enum nl80211_ext_feature_index {
+ 	NL80211_EXT_FEATURE_OWE_OFFLOAD_AP,
+ 	NL80211_EXT_FEATURE_DFS_CONCURRENT,
+ 	NL80211_EXT_FEATURE_SPP_AMSDU_SUPPORT,
++	NL80211_EXT_FEATURE_STA_MGMT_RTS_CTS,
++	NL80211_EXT_FEATURE_BEACON_RATE_EHT,
++	NL80211_EXT_FEATURE_DEVICE_BW,
++	NL80211_EXT_FEATURE_MLD_LINK_REMOVAL_OFFLOAD,
+ 
+ 	/* add new features before the definition below */
+ 	NUM_NL80211_EXT_FEATURES,
+@@ -6772,6 +7100,8 @@ enum nl80211_timeout_reason {
+  *	these channels would passively be scanned. Also note that when the flag
+  *	is set, in addition to the colocated APs, PSC channels would also be
+  *	scanned if the user space has asked for it.
++ * @NL80211_SCAN_FLAG_WIDE_BAND_SCAN: This flag intends the driver to perform
++ *	wide band scan only if the driver supports it.
+  */
+ enum nl80211_scan_flags {
+ 	NL80211_SCAN_FLAG_LOW_PRIORITY				= 1<<0,
+@@ -6789,6 +7119,7 @@ enum nl80211_scan_flags {
+ 	NL80211_SCAN_FLAG_MIN_PREQ_CONTENT			= 1<<12,
+ 	NL80211_SCAN_FLAG_FREQ_KHZ				= 1<<13,
+ 	NL80211_SCAN_FLAG_COLOCATED_6GHZ			= 1<<14,
++	NL80211_SCAN_FLAG_WIDE_BAND_SCAN			= 1<<15,
+ };
+ 
+ /**
+@@ -7738,6 +8069,8 @@ enum nl80211_obss_pd_attributes {
+  * @NL80211_HE_BSS_COLOR_ATTR_COLOR: the current BSS Color.
+  * @NL80211_HE_BSS_COLOR_ATTR_DISABLED: is BSS coloring disabled.
+  * @NL80211_HE_BSS_COLOR_ATTR_PARTIAL: the AID equation to be used..
++ * @NL80211_HE_BSS_COLOR_ATTR_COLLISION_DETECTION_DISABLED: is BSS
++ * color collision detection disabled.
+  *
+  * @__NL80211_HE_BSS_COLOR_ATTR_LAST: Internal
+  * @NL80211_HE_BSS_COLOR_ATTR_MAX: highest BSS Color attribute.
+@@ -7748,6 +8081,7 @@ enum nl80211_bss_color_attributes {
+ 	NL80211_HE_BSS_COLOR_ATTR_COLOR,
+ 	NL80211_HE_BSS_COLOR_ATTR_DISABLED,
+ 	NL80211_HE_BSS_COLOR_ATTR_PARTIAL,
++	NL80211_HE_BSS_COLOR_ATTR_COLLISION_DETECTION_DISABLED,
+ 
+ 	/* keep last */
+ 	__NL80211_HE_BSS_COLOR_ATTR_LAST,
+@@ -7994,6 +8328,21 @@ enum nl80211_sar_specs_attrs {
+  *	Setting this flag is permitted only if the driver advertises EMA support
+  *	by setting wiphy->ema_max_profile_periodicity to non-zero.
+  *
++ * @NL80211_MBSSID_CONFIG_ATTR_TX_LINK_ID: Mandatory parameter for a non-transmitted profile
++ *	which provides the interface index (u32) of the transmitted profile which
++ * 	is an MLD. The link id must be valid in the wdev of given Transmitting interface
++ * 	index.
++ *
++ * @NL80211_MBSSID_CONFIG_ATTR_MAX_MBSSID_GROUPS: Used by the kernel
++ *	to advertise the maximum mbssid groups (u8) supported by the driver.
++ *	Driver should indicate this to the userspace
++ *	by setting wiphy->mbssid_max_ngroups to a non-zero value.
++ *
++ * @NL80211_MBSSID_CONFIG_ATTR_MAX_BEACON_SIZE: Used by the kernel
++ *	to advertise the maximum beacon size (u16) supported by the driver.
++ *	Driver should indicate this to the userspace
++ *	by setting wiphy->max_beacon_size to a non-zero value.
++ *
+  * @__NL80211_MBSSID_CONFIG_ATTR_LAST: Internal
+  * @NL80211_MBSSID_CONFIG_ATTR_MAX: highest attribute
+  */
+@@ -8005,6 +8354,9 @@ enum nl80211_mbssid_config_attributes {
+ 	NL80211_MBSSID_CONFIG_ATTR_INDEX,
+ 	NL80211_MBSSID_CONFIG_ATTR_TX_IFINDEX,
+ 	NL80211_MBSSID_CONFIG_ATTR_EMA,
++	NL80211_MBSSID_CONFIG_ATTR_TX_LINK_ID,
++	NL80211_MBSSID_CONFIG_ATTR_MAX_MBSSID_GROUPS,
++	NL80211_MBSSID_CONFIG_ATTR_MAX_BEACON_SIZE,
+ 
+ 	/* keep last */
+ 	__NL80211_MBSSID_CONFIG_ATTR_LAST,
+@@ -8041,6 +8393,9 @@ enum nl80211_ap_settings_flags {
+  * @NL80211_WIPHY_RADIO_ATTR_ANTENNA_MASK: bitmask (u32) of antennas
+  *	connected to this radio.
+  *
++ * @NL80211_WIPHY_RADIO_ATTR_ANTENNA_MASK: bitmask (u32) of antennas
++ * 	connected to this radio.
++ *
+  * @__NL80211_WIPHY_RADIO_ATTR_LAST: Internal
+  * @NL80211_WIPHY_RADIO_ATTR_MAX: Highest attribute
+  */
+@@ -8080,4 +8435,162 @@ enum nl80211_wiphy_radio_freq_range {
+ 	NL80211_WIPHY_RADIO_FREQ_ATTR_MAX = __NL80211_WIPHY_RADIO_FREQ_ATTR_LAST - 1,
+ };
+ 
++/**
++ * enum nl80211_beacon_tx_mode - Beacon Tx Mode enum.
++ * 	Used to configure beacon staggered mode or beacon burst mode.
++ */
++enum nl80211_beacon_tx_mode {
++	NL80211_BEACON_STAGGERED_MODE = 1,
++	NL80211_BEACON_BURST_MODE = 2,
++};
++
++/**
++ * nl80211_multi_hw_mac_attrs - multi-hw mac attributes
++ *
++ *
++ * @NL80211_MULTI_HW_MAC_ATTR_INVALID: invalid
++ * @NL80211_MULTI_HW_MAC_ATTR_IDX: (u8) array index in wiphy @hw_chans to refer an
++ *     underlying hw mac for which the supported channel list is advertised.
++ * @NL80211_MULTI_HW_MAC_ATTR_CHAN_LIST: nested attribute specifying list of
++ *     supported channels, see &enum nl80211_multi_hw_mac_chan_list_attrs
++ * @__NL80211_MULTI_HW_MAC_ATTR_LAST: internal use
++ * @NL80211_MULTI_HW_MAC_ATTR_MAX: maximum multi-hw mac attribute
++ */
++enum nl80211_multi_hw_mac_attrs {
++       __NL80211_MULTI_HW_MAC_ATTR_INVALID,
++
++       NL80211_MULTI_HW_MAC_ATTR_IDX,
++       NL80211_MULTI_HW_MAC_ATTR_CHAN_LIST,
++
++       /* keep last */
++       __NL80211_MULTI_HW_MAC_ATTR_LAST,
++       NL80211_MULTI_HW_MAC_ATTR_MAX = __NL80211_MULTI_HW_MAC_ATTR_LAST - 1
++};
++
++/**
++ * nl80211_multi_hw_mac_chan_list_attrs - channel attributes for multi-hw
++ *
++ * @__NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_INVALID: invalid
++ * @NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_FREQ: channel center frequency in MHz
++ * @__NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_LAST: internal use
++ * @NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_MAX: maximum channel attribute
++ */
++enum nl80211_multi_hw_mac_chan_list_attrs {
++       __NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_INVALID,
++
++       NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_FREQ,
++
++       /* keep last */
++       __NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_LAST,
++       NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_MAX =
++                               __NL80211_MULTI_HW_MAC_CHAN_LIST_ATTR_LAST - 1
++};
++
++/**
++ * nl80211_cu_attrs - critical update attributes
++ *
++ *
++ * @__NL80211_CU_ATTR_INVALID: invalid
++ * @NL80211_CU_ATTR_MLD_LIST: nested attribute specifying list of mld,
++ * see &enum nl80211_mld_list_cu_attrs
++ * @__NL80211_CU_ATTR_LAST: internal use
++ * @NL80211_CU_ATTR_MAX: maximum critical update attribute
++ */
++enum nl80211_cu_attrs {
++	__NL80211_CU_ATTR_INVALID,
++
++	NL80211_CU_ATTR_MLD_LIST,
++
++	/* keep last */
++	__NL80211_CU_ATTR_LAST,
++	NL80211_CU_ATTR_MAX = __NL80211_CU_ATTR_LAST - 1
++};
++
++/**
++ * nl80211_cu_mld_attrs - per mld critical update attributes
++ *
++ * @__NL80211_CU_MLD_ATTR_INVALID: invalid
++ * @NL80211_CU_MLD_ATTR_IFINDEX: network interface index of the device to operate on
++ * @NL80211_CU_MLD_ATTR_LINK_LIST: nested attribute specifying list of links
++ * on each mld, see &enum nl80211_cu_mld_link_attrs
++ * @__NL80211_CU_MLD_ATTR_LAST: internal use
++ * @NL80211_CU_MLD_ATTR_MAX: maximum per mld critical update attribute
++ */
++enum nl80211_cu_mld_attrs {
++	__NL80211_CU_MLD_ATTR_INVALID,
++
++	NL80211_CU_MLD_ATTR_IFINDEX,
++	NL80211_CU_MLD_ATTR_LINK_LIST,
++
++	/* keep last */
++	__NL80211_CU_MLD_ATTR_LAST,
++	NL80211_CU_MLD_ATTR_MAX = __NL80211_CU_MLD_ATTR_LAST - 1
++};
++
++/**
++ * nl80211_cu_mld_link_attrs - per link critical update attributes
++ *
++ * @__NL80211_CU_MLD_LINK_ATTR_INVALID: invalid
++ * @NL80211_CU_MLD_LINK_ATTR_ID: Link Id
++ * @NL80211_CU_MLD_LINK_ATTR_CRITICAL_FLAG: critical flag value
++ * @NL80211_CU_MLD_LINK_ATTR_BPCC: BSS parameter change count value
++ * @NL80211_CU_MLD_LINK_ATTR_SWITCH_COUNT: CSA/CCA switch count
++ * @__NL80211_CU_MLD_LINK_ATTR_LAST: internal use
++ * @NL80211_CU_MLD_LINK ATTR_MAX: maximum per link critical update attribute
++ */
++enum nl80211_cu_mld_link_attrs {
++	__NL80211_CU_MLD_LINK_ATTR_INVALID,
++
++	NL80211_CU_MLD_LINK_ATTR_ID,
++	NL80211_CU_MLD_LINK_ATTR_CRITICAL_FLAG,
++	NL80211_CU_MLD_LINK_ATTR_BPCC,
++	NL80211_CU_MLD_LINK_ATTR_SWITCH_COUNT,
++	NL80211_CU_ATTR_AP_REMOVAL_COUNT,
++
++	/* keep last */
++	__NL80211_CU_MLD_LINK_ATTR_LAST,
++	NL80211_CU_MLD_LINK_ATTR_MAX = __NL80211_CU_MLD_LINK_ATTR_LAST - 1
++};
++
++/**
++ * enum nl80211_set_cu_attrs - set critical update attributes
++ *
++ * @NL80211_ATTR_SET_CU_ELEM_ADDED_BMAP: Bitmap of interfaces to which critical update
++ * happened due to addition of new beacon element. Bit 0 represents the (TX) interface
++ * in which the attribute is received. Other bits represents the MBSSID index of NON-TX
++ * BSSes in case this attribute is carried as part of set/update beacon for an
++ * MBSSID group's TX VAP.
++ *
++ * @NL80211_ATTR_SET_CU_ELEM_MODIFIED_BMAP: Bitmap of interfaces to which critical update
++ * happened due to modification of existing beacon element.
++ *
++ * @__NL80211_CU_MLD_LINK_ATTR_LAST : internal use
++ * @NL80211_SET_CU_ATTR_MAX : maximum set critical update attributes
++ *
++ */
++enum nl80211_set_cu_attrs {
++	__NL80211_SET_CU_ATTR_INVALID,
++
++	NL80211_SET_CU_ATTR_ELEM_ADDED_BMAP,
++	NL80211_SET_CU_ATTR_ELEM_MODIFIED_BMAP,
++
++	/* keep last */
++	__NL80211_SET_CU_ATTR_LAST,
++	NL80211_SET_CU_ATTR_MAX = __NL80211_SET_CU_ATTR_LAST - 1
++};
++
++/**
++ * enum nl80211_interference_type -
++ *
++ * @NL80211_CW_INTERFERENCE_DETECTED : Continous Wave Interference Detected.
++ * @NL80211_AWGN_INTERFERENCE_DETECTED : AWGN Interference Detected.
++*/
++enum nl80211_interference_type {
++	NL80211_INTERFERENCE_TYPE_INVALID,
++	NL80211_INTERFERENCE_TYPE_CW,
++	NL80211_INTERFERENCE_TYPE_AWGN,
++
++	NL80211_INTERFERENCE_TYPE_LAST,
++	NL80211_INTERFERENCE_TYPE_MAX = NL80211_INTERFERENCE_TYPE_LAST - 1,
++};
+ #endif /* __LINUX_NL80211_H */
