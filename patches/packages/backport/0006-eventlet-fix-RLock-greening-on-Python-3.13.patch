@@ -1,0 +1,120 @@
+From 74723c53aa195309c2ae5fe02b4ff14d6f3e4fdd Mon Sep 17 00:00:00 2001
+From: Tomas Zak <tomas.zak@turris.com>
+Date: Fri, 11 Sep 2026 17:07:25 +0200
+Subject: [PATCH] eventlet: fix RLock greening on Python 3.13
+
+Python 3.13 stores references to _active_limbo_lock and _active
+in _DeleteDummyThreadOnDel.__del__.__defaults__.
+
+Eventlet's _upgrade_instances() does not traverse function defaults,
+so these references keep the original native RLock alive after
+monkey_patch(). This results in the warning that an RLock could not
+be greened.
+
+Update the stored defaults to point to the patched threading objects
+after upgrading existing locks.
+
+Drop the temporary defaults reference afterwards so it does not keep
+the original RLock alive until the subsequent garbage collection.
+---
+ lang/python/python-eventlet/Makefile          | 12 +++++-----
+ .../patches/010-eventlock-RLock-fix.patch     | 22 +++++++++++++++++++
+ lang/python/python-eventlet/test.sh           | 20 +++++++++++++++++
+ 3 files changed, 48 insertions(+), 6 deletions(-)
+ create mode 100644 lang/python/python-eventlet/patches/010-eventlock-RLock-fix.patch
+ create mode 100644 lang/python/python-eventlet/test.sh
+
+diff --git a/lang/python/python-eventlet/Makefile b/lang/python/python-eventlet/Makefile
+index 82fbff036..c5e7d6c12 100644
+--- a/lang/python/python-eventlet/Makefile
++++ b/lang/python/python-eventlet/Makefile
+@@ -8,15 +8,16 @@
+ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=python-eventlet
+-PKG_VERSION:=0.40.3
++PKG_VERSION:=0.41.1
+ PKG_RELEASE:=1
+ 
+ PYPI_NAME:=eventlet
+-PKG_HASH:=290852db0065d78cec17a821b78c8a51cafb820a792796a354592ae4d5fceeb0
++PKG_HASH:=e91010caa1880bb511de6ce2ed2186ef3493e0762a4d3ee93e97a0fcccdaaa28
+ 
+-PKG_MAINTAINER:=Jan Pavlinec <jan.pavlinec1@gmail.com>
++PKG_MAINTAINER:=Alexandru Ardelean <ardeleanalex@gmail.com>
+ PKG_LICENSE:=MIT
+ PKG_LICENSE_FILES:=LICENSE
++PKG_CPE_ID:=cpe:/a:eventlet:eventlet
+ 
+ PKG_BUILD_DEPENDS:= \
+ 	python3/host \
+@@ -38,10 +39,9 @@ define Package/python3-eventlet
+ 	+python3-light \
+ 	+python3-dns \
+ 	+python3-greenlet \
+-	+python3-email \
++	+python3-urllib \
+ 	+python3-logging \
+-	+python3-openssl \
+-	+python3-urllib
++	+python3-openssl
+ endef
+ 
+ define Package/python3-eventlet/description
+diff --git a/lang/python/python-eventlet/patches/010-eventlock-RLock-fix.patch b/lang/python/python-eventlet/patches/010-eventlock-RLock-fix.patch
+new file mode 100644
+index 000000000..720777bd8
+--- /dev/null
++++ b/lang/python/python-eventlet/patches/010-eventlock-RLock-fix.patch
+@@ -0,0 +1,22 @@
++Index: eventlet-0.41.1/eventlet/patcher.py
++===================================================================
++--- eventlet-0.41.1.orig/eventlet/patcher.py
+++++ eventlet-0.41.1/eventlet/patcher.py
++@@ -486,6 +486,17 @@ def _green_existing_locks(rlock_type):
++ 
++     _upgrade_instances(sys.modules, rlock_type, upgrade)
++ 
+++    import threading
+++    if hasattr(threading, "_DeleteDummyThreadOnDel"):
+++        defaults = threading._DeleteDummyThreadOnDel.__del__.__defaults__
+++        if defaults:
+++            threading._DeleteDummyThreadOnDel.__del__.__defaults__ = (
+++                threading._active_limbo_lock,
+++                threading._active,
+++                *defaults[2:],
+++            )
+++        del defaults
+++
++     # Report if there are RLocks we couldn't upgrade. For cases where we're
++     # using coverage.py in parent process, and more generally for tests in
++     # general, this is difficult to ensure, so just don't complain in that case.
+diff --git a/lang/python/python-eventlet/test.sh b/lang/python/python-eventlet/test.sh
+new file mode 100644
+index 000000000..eb341ba53
+--- /dev/null
++++ b/lang/python/python-eventlet/test.sh
+@@ -0,0 +1,20 @@
++#!/bin/sh
++
++[ "$1" = python3-eventlet ] || exit 0
++
++python3 - << 'EOF'
++import eventlet
++
++# Test basic green thread spawning
++results = []
++
++def worker(n):
++    results.append(n)
++
++pool = eventlet.GreenPool(size=4)
++for i in range(4):
++    pool.spawn(worker, i)
++pool.waitall()
++
++assert sorted(results) == [0, 1, 2, 3], f"Unexpected results: {results}"
++EOF
+-- 
+2.55.0
+
