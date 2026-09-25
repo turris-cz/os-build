@@ -506,6 +506,7 @@ ifneq ($(CONFIG_DEBUG_MEM_USAGE),y)
  endif
 endif
 
+	$(Build/Patch)
 endef
 
 ifneq ($(CONFIG_PACKAGE_kmod-cfg80211),)
