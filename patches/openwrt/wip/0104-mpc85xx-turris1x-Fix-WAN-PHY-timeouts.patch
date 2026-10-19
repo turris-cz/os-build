@@ -1,0 +1,69 @@
+From d5f80bae8db02c3b1c0b877a8d570e6377e972d9 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Marek=20Beh=C3=BAn?= <kabel@kernel.org>
+Date: Mon, 19 Oct 2026 13:47:35 +0200
+Subject: [PATCH] mpc85xx: turris1x: Fix WAN PHY timeouts
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Add patch that forbids the use of MII commands over ethernet frames in
+the qca8k switch driver. This fixes WAN PHY timeouts.
+
+Signed-off-by: Marek Behún <kabel@kernel.org>
+---
+ ...t-dsa-qca8k-forbid-mii-over-ethernet.patch | 43 +++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+ create mode 100644 target/linux/mpc85xx/patches-6.12/ff00-net-dsa-qca8k-forbid-mii-over-ethernet.patch
+
+diff --git a/target/linux/mpc85xx/patches-6.12/ff00-net-dsa-qca8k-forbid-mii-over-ethernet.patch b/target/linux/mpc85xx/patches-6.12/ff00-net-dsa-qca8k-forbid-mii-over-ethernet.patch
+new file mode 100644
+index 0000000000..4b08da9218
+--- /dev/null
++++ b/target/linux/mpc85xx/patches-6.12/ff00-net-dsa-qca8k-forbid-mii-over-ethernet.patch
+@@ -0,0 +1,43 @@
++net: dsa: qca8k: forbid mii over ethernet
++
++Switch MII commands over ethernet corrupt the MII bus for the WAN
++PHY, which then becomes inaccessible.
++
++--- a/drivers/net/dsa/qca/qca8k-8xxx.c
+++++ b/drivers/net/dsa/qca/qca8k-8xxx.c
++@@ -316,6 +316,8 @@ static int qca8k_read_eth(struct qca8k_p
++ 	bool ack;
++ 	int ret;
++ 
+++	return -EOPNOTSUPP;
+++
++ 	skb = qca8k_alloc_mdio_header(MDIO_READ, reg, NULL,
++ 				      QCA8K_ETHERNET_MDIO_PRIORITY, len);
++ 	if (!skb)
++@@ -368,6 +370,8 @@ static int qca8k_write_eth(struct qca8k_
++ 	bool ack;
++ 	int ret;
++ 
+++	return -EOPNOTSUPP;
+++
++ 	skb = qca8k_alloc_mdio_header(MDIO_WRITE, reg, val,
++ 				      QCA8K_ETHERNET_MDIO_PRIORITY, len);
++ 	if (!skb)
++@@ -415,6 +419,8 @@ qca8k_regmap_update_bits_eth(struct qca8
++ 	u32 val = 0;
++ 	int ret;
++ 
+++	return -EOPNOTSUPP;
+++
++ 	ret = qca8k_read_eth(priv, reg, &val, sizeof(val));
++ 	if (ret)
++ 		return ret;
++@@ -630,6 +636,8 @@ qca8k_phy_eth_command(struct qca8k_priv
++ 	int ret, ret1;
++ 	bool ack;
++ 
+++	return -EOPNOTSUPP;
+++
++ 	if (regnum >= QCA8K_MDIO_MASTER_MAX_REG)
++ 		return -EINVAL;
++ 
+-- 
+2.55.0
+
