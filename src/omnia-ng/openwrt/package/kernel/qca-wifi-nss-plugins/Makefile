@@ -27,6 +27,7 @@ define KernelPackage/qca-wifi-nss-plugins
  DEPENDS:=+kmod-qca-nss-ecm +kmod-qca-nss-ppe \
 	  +PACKAGE_kmod-ath12k:kmod-ath12k
  FILES:=$(PLUGIN_DIR)/qca-wifi-nss-plugins.ko
+ AUTOLOAD:=$(call AutoLoad,54,qca-wifi-nss-plugins)
 endef
 
 define KernelPackage/qca-wifi-nss-plugins/Description
