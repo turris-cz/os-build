@@ -608,7 +608,7 @@ set ${si}=wifi-iface
 set ${si}.device='${name}'
 set ${si}.network='lan'
 set ${si}.mode='ap'
-set ${si}.ssid='OpenWrt'
+set ${si}.ssid='Turris'
 set ${si}.encryption='none'
 
 `);
