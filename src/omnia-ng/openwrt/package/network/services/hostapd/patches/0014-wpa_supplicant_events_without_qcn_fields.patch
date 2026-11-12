@@ -1,0 +1,85 @@
+--- a/wpa_supplicant/events.c
++++ b/wpa_supplicant/events.c
+@@ -1224,12 +1224,14 @@
+ {
+ 	u16 removed_links;
+ 
++#ifdef CONFIG_QCN_EXTN
+ 	if (wpa_s->conf->ind_rptr) {
+ 		wpa_printf(MSG_INFO,
+ 		"%s: refreshing ML parse for BSS " MACSTR,
+ 		__func__, MAC2STR(bss->bssid));
+ 		wpa_bss_parse_basic_ml_element(wpa_s, bss);
+ 	}
++#endif /* CONFIG_QCN_EXTN */
+ 
+ 	if (!bss->valid_links)
+ 		return true;
+@@ -2114,10 +2116,15 @@
+ 					 u16 bit,
+ 					 struct hostapd_freq_params *params)
+ {
+-	u8 channel, cf1_idx, cf2_idx;
++	u8 channel;
++#ifdef CONFIG_QCN_EXTN
++	u8 cf1_idx, cf2_idx;
++#endif /* CONFIG_QCN_EXTN */
+ 	enum hostapd_hw_mode mode;
+ 	enum chan_width width;
++#ifdef CONFIG_QCN_EXTN
+ 	le16 punc_bitmap;
++#endif /* CONFIG_QCN_EXTN */
+ 	int link_id = -1;
+ 	int i;
+ 
+@@ -2150,6 +2157,7 @@
+ 	width = CHAN_WIDTH_20;
+ 
+ 
++#ifdef CONFIG_QCN_EXTN
+ 	if (link_id < 0) {
+ 		width = selected->max_cw;
+ 		cf1_idx = selected->center_freq1_idx;
+@@ -2169,6 +2177,7 @@
+ 	if (cf2_idx)
+ 		params->center_freq2 = 5000 + 5 * cf2_idx;
+ 	params->punct_bitmap = le_to_host16(punc_bitmap);
++#endif /* CONFIG_QCN_EXTN */
+ 
+ 	if (width == CHAN_WIDTH_40 && params->center_freq1 != params->freq)
+ 		params->sec_channel_offset =
+@@ -8254,6 +8263,7 @@
+ 						(u16)~data->dfs_event.radar_bitmap);
+ 				if (wpa_s->wpa_state == WPA_STACACING &&
+ 				    wpa_s->sta_cac.dfs_links) {
++#ifdef CONFIG_QCN_EXTN
+ 					if (IS_CSH_PROCESS_RCSA_ENABLED(wpa_s->conf->cswopts)) {
+ #ifdef CONFIG_QCN_EXTN
+ 						wpa_rcsa_handle_radar(wpa_s, &data->dfs_event);
+@@ -8265,9 +8275,16 @@
+ 						wpa_supplicant_req_new_scan(wpa_s, 0, 0);
+ 						break;
+ 					}
++#else /* CONFIG_QCN_EXTN */
++					wpas_sta_cac_clear(wpa_s);
++					wpa_bss_flush(wpa_s, 1);
++					wpa_supplicant_req_new_scan(wpa_s, 0, 0);
++					break;
++#endif /* CONFIG_QCN_EXTN */
+ 				}
+ 
+ 			}
++#ifdef CONFIG_QCN_EXTN
+ 			/* On Radar detection, if uplink_csa/rcsa is not enabled
+ 			 * flush all the scan bss cache and deauth the STA
+ 			 */
+@@ -8280,6 +8297,9 @@
+ 				wpa_rcsa_handle_radar(wpa_s, &data->dfs_event);
+ #endif
+ 			}
++#else /* CONFIG_QCN_EXTN */
++			wpas_disconnect_on_radar(wpa_s);
++#endif /* CONFIG_QCN_EXTN */
+ 
+ 		}
+ 		break;

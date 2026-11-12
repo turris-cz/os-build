@@ -776,7 +776,6 @@ mac80211_hostapd_setup_base() {
 	fi
 
 	set_default noscan 0
-	set_default disable_iface_during_cac 0
 
 	[ "$noscan" -gt 0 ] && hostapd_noscan=1
 	[ "$tx_burst" = 0 ] && tx_burst=
@@ -1355,8 +1354,6 @@ mac80211_hostapd_setup_base() {
 	[ -n "$downgrade_320mhz_opclass" ] && append base_cfg "downgrade_320mhz_opclass=$downgrade_320mhz_opclass" "$N"
 	[ "$use_driver_vendor_addr" = "1" ] && append base_cfg "use_driver_vendor_addr=1" "$N"
 	[ "$rpt_max_phy" = "1" ] && append base_cfg "rpt_max_phy=1" "$N"
-	config_get athnewind mac80211 athnewind 0
-	[ -n "$athnewind" ] && append base_cfg "athnewind=$athnewind" "$N"
 
 	config_get same_ssid_disable mac80211 same_ssid_disable
 	# If same_ssid_disable is 1, override same_ssid_repeater to 0

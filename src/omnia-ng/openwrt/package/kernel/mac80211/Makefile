@@ -316,16 +316,16 @@ define KernelPackage/mac80211/config
 
 	config PACKAGE_QCN_EXTN
 		bool "Enable QCN extensions support"
-		default y
+		default n
 
 	config PACKAGE_QCA_LAB_TEST_FEATURES
 		bool "Enable QCA lab test features"
 		depends on PACKAGE_QCN_EXTN
-		default y
+		default n
 
 	config PACKAGE_QCN_EXTN_MESH_SUPPORT
 		bool "Enable QCN extension mesh feature support"
-		default y
+		default n
 
 	config PACKAGE_ATH_UCAST_ENABLE_AST_OVERRIDE
 		bool "Enable unicast AST override"

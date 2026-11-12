@@ -25,6 +25,8 @@ PKG_ASLR_PIE_REGULAR:=1
 FILE_DIR_HOSTAPD:=.
 EXTERNAL_DIR:=.
 
+PATCH_DIR:=patches
+
 PKG_CONFIG_DEPENDS:= \
 	CONFIG_PACKAGE_hostapd \
 	CONFIG_PACKAGE_hostapd-basic \
@@ -110,11 +112,6 @@ DRIVER_MAKEOPTS= \
 	CONFIG_ATF_OFFLOAD=y \
 	CONFIG_TESTING_OPTIONS=y \
 	CONFIG_PROCESS_COORDINATION=y
-
-ifdef CONFIG_PACKAGE_QCN_EXTN
-  # Intended only for QCN lab test purpose, not for production builds as it may overrides regulatory requirements
-  DRIVER_MAKEOPTS += CONFIG_QCA_LAB_TEST_FEATURES=y
-endif
 
 ifneq ($(CONFIG_USE_PRPLMESH_WHM),y)
   DRIVER_MAKEOPTS += CONFIG_UCODE=y
@@ -623,6 +620,8 @@ define Build/Patch
 	mkdir -p $(EXTNS_DIR)
 	$(TAR) -xf $(DL_DIR)/wlan-app-extns-$(PKG_EXTNS_VERSION).tar.zst \
 		-C $(EXTNS_DIR) --strip-components=1
+	$(CP) $(EXTNS_DIR)/hostapd/src $(PKG_BUILD_DIR)/qcn_extns
+	$(call Build/Patch/Default,$(1))
 ifdef CONFIG_PACKAGE_QCN_EXTN
 	$(CP) $(EXTNS_DIR)/hostapd/src $(PKG_BUILD_DIR)/qcn_extns
 endif

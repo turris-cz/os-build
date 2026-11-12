@@ -2204,7 +2204,6 @@ wpa_supplicant_add_network() {
 $mesh_ctrl_interface
 $user_mpm
 $disable_csa_dfs
-CSwOpts=$CSwOpts
 $saepwe
 $rsn_override
 $wps_cred_add_sae
@@ -2226,10 +2225,6 @@ network={
 	$smd_id
 	$smd_ptk_mode
 }
-athnewind=$athnewind
-rptr_mgr_mode=$rptr_mgr_mode
-channel=$channel
-uplink_csa=$uplink_csa
 EOF
 	fi
 	return 0
