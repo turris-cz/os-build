@@ -1,0 +1,451 @@
+--- a/drivers/net/wireless/ath/ath12k/dp.h
++++ b/drivers/net/wireless/ath/ath12k/dp.h
+@@ -1938,14 +1938,6 @@
+ 	return dma_addr;
+ }
+ 
+-static inline
+-void ath12k_dp_tx_buffer_unmap(struct ath12k_dp *dp,
+-			       struct ath12k_tx_desc_info *tx_sw_desc)
+-{
+-	dma_unmap_single(dp->dev, tx_sw_desc->paddr,
+-			 tx_sw_desc->length, DMA_TO_DEVICE);
+-}
+-
+ static inline void ath12k_dsb(void)
+ {
+ 	/* this is empty function as data sync barrier is not needed
+@@ -1953,7 +1945,7 @@
+ 	 */
+ }
+ 
+-struct sk_buff *ath12k_dp_alloc_skb(int size)
++static inline struct sk_buff *ath12k_dp_alloc_skb(int size)
+ {
+ 	return dev_alloc_skb(size);
+ }
+--- a/drivers/net/wireless/ath/ath12k/dp_mon.h
++++ b/drivers/net/wireless/ath/ath12k/dp_mon.h
+@@ -20,23 +20,23 @@
+ 
+ #ifndef CPTCFG_QCN_EXTN
+ 
+-#define DP_RXDMA_MON_STATUS_RING_SIZE	1024
+-#define DP_RXDMA_MONITOR_DESC_RING_SIZE	4096
++#define DP_RXDMA_MON_STATUS_RING_SIZE(ab)	1024
++#define DP_RXDMA_MONITOR_DESC_RING_SIZE(ab)	4096
+ 
+ #if defined(CONFIG_ATH12K_MEM_PROFILE_256M) || defined(CPTCFG_ATH12K_MEM_PROFILE_256M)
+-#define DP_RXDMA_MONITOR_BUF_RING_SIZE  256
+-#define DP_RXDMA_MONITOR_DST_RING_SIZE  512
+-#define DP_MON_NUM_PPDU_DESC 8
++#define DP_RXDMA_MONITOR_BUF_RING_SIZE(ab)  256
++#define DP_RXDMA_MONITOR_DST_RING_SIZE(ab)  512
++#define DP_MON_NUM_PPDU_DESC(ab) 8
+ 
+ #elif defined(CONFIG_ATH12K_MEM_PROFILE_512M) || defined(CPTCFG_ATH12K_MEM_PROFILE_512M)
+-#define DP_RXDMA_MONITOR_BUF_RING_SIZE  256
+-#define DP_RXDMA_MONITOR_DST_RING_SIZE  512
+-#define DP_MON_NUM_PPDU_DESC 128
++#define DP_RXDMA_MONITOR_BUF_RING_SIZE(ab)  256
++#define DP_RXDMA_MONITOR_DST_RING_SIZE(ab)  512
++#define DP_MON_NUM_PPDU_DESC(ab) 128
+ 
+ #else
+-#define DP_RXDMA_MONITOR_BUF_RING_SIZE	(ath12k_dp_ring_cfg->rxdma_monitor_buf_ring_size)
+-#define DP_RXDMA_MONITOR_DST_RING_SIZE	(ath12k_dp_ring_cfg->rxdma_monitor_dst_ring_size)
+-#define DP_MON_NUM_PPDU_DESC	(ath12k_dp_ring_cfg->mon_num_ppdu_desc)
++#define DP_RXDMA_MONITOR_BUF_RING_SIZE(ab)	(ath12k_dp_ring_cfg->rxdma_monitor_buf_ring_size)
++#define DP_RXDMA_MONITOR_DST_RING_SIZE(ab)	(ath12k_dp_ring_cfg->rxdma_monitor_dst_ring_size)
++#define DP_MON_NUM_PPDU_DESC(ab)	(ath12k_dp_ring_cfg->mon_num_ppdu_desc)
+ #endif
+ 
+ #else
+--- a/drivers/net/wireless/ath/ath12k/qcn_extns/ath12k_cmn_extn.h
++++ b/drivers/net/wireless/ath/ath12k/qcn_extns/ath12k_cmn_extn.h
+@@ -526,7 +526,7 @@
+ };
+ 
+ #ifndef CPTCFG_QCN_EXTN
+-static inline void
++static inline
+ int ath12k_vs_action_has_ml_link_info_ie_extn(struct ath12k *ar,
+ 					      u8 catagory,
+ 					      const u8 *pos,
+@@ -663,7 +663,7 @@
+ 	return -1;
+ }
+ 
+-static int ath12k_vendor_home_offchan_tx_rx_handler(struct wiphy *wiphy,
++static inline int ath12k_vendor_home_offchan_tx_rx_handler(struct wiphy *wiphy,
+ 						    struct wireless_dev *wdev,
+ 						    const void *data,
+ 						    int data_len)
+@@ -671,15 +671,15 @@
+ 	return -1;
+ }
+ 
+-static void ath12k_home_offchan_tx_drain(struct ath12k_raw_pkt_ctx *raw_pkt_ctx) {
++static inline void ath12k_home_offchan_tx_drain(struct ath12k_raw_pkt_ctx *raw_pkt_ctx) {
+ 	return;
+ }
+ 
+-static void ath12k_home_offchan_cleanup(struct ath12k *ar) {
++static inline void ath12k_home_offchan_cleanup(struct ath12k *ar) {
+ 	return;
+ }
+ 
+-static void ath12k_custom_tx_send(struct ieee80211_vif *vif,
++static inline void ath12k_custom_tx_send(struct ieee80211_vif *vif,
+ 				  struct ath12k_raw_pkt_ctx *raw_pkt_ctx) {
+ 	return;
+ }
+@@ -756,7 +756,7 @@
+ 	return -1;
+ }
+ 
+-int ath12k_pcic_mgmt_interrupt_handler_extn(struct ath12k_mgmt_irq_grp *irq_grp)
++static inline int ath12k_pcic_mgmt_interrupt_handler_extn(struct ath12k_mgmt_irq_grp *irq_grp)
+ {
+ 	return -1;
+ }
+@@ -772,37 +772,37 @@
+ {
+ }
+ 
+-int ath12k_wifi8_mgmt_init_extn(struct ath12k_mgmt *mgmt)
++static inline int ath12k_wifi8_mgmt_init_extn(struct ath12k_mgmt *mgmt)
+ {
+ 	return 0;
+ }
+ 
+-void ath12k_wifi8_mgmt_deinit_extn(struct ath12k_mgmt *mgmt)
++static inline void ath12k_wifi8_mgmt_deinit_extn(struct ath12k_mgmt *mgmt)
+ {
+ }
+ 
+-int ath12k_mgmt_srng_type_valid_extn(struct ath12k_base *ab, enum hal_ring_type type)
++static inline int ath12k_mgmt_srng_type_valid_extn(struct ath12k_base *ab, enum hal_ring_type type)
+ {
+ 	return -1;
+ }
+ 
+-int ath12k_mgmt_srng_setup_extn(struct ath12k_base *ab, enum hal_ring_type type,
++static inline int ath12k_mgmt_srng_setup_extn(struct ath12k_base *ab, enum hal_ring_type type,
+ 				bool *cached, struct hal_srng_params *params)
+ {
+ 	return -1;
+ }
+ 
+-int ath12k_wifi8_mgmt_rx_ring_setup_extn(struct ath12k_base *ab)
++static inline int ath12k_wifi8_mgmt_rx_ring_setup_extn(struct ath12k_base *ab)
+ {
+ 	return -1;
+ }
+ 
+-void ath12k_mgmt_srng_hw_disable_extn(struct ath12k_base *ab)
++static inline void ath12k_mgmt_srng_hw_disable_extn(struct ath12k_base *ab)
+ {
+ 
+ }
+ 
+-void ath12k_wifi8_mgmt_rx_ring_free_extn(struct ath12k_base *ab)
++static inline void ath12k_wifi8_mgmt_rx_ring_free_extn(struct ath12k_base *ab)
+ {
+ }
+ 
+@@ -820,26 +820,26 @@
+ 	return false;
+ }
+ 
+-int ath12k_wifi8_mgmt_rx_deliver_mmpdu_extn(struct ath12k_mgmt *mgmt,
++static inline int ath12k_wifi8_mgmt_rx_deliver_mmpdu_extn(struct ath12k_mgmt *mgmt,
+ 					    struct ath12k *partner_ar,
+ 					    struct sk_buff *mmpdu, u32 pkt_type)
+ {
+ 	return -1;
+ }
+ 
+-ssize_t ath12k_debugfs_dump_device_mgmt_srng_stats_extn(struct ath12k_base *ab, char *buf,
++static inline ssize_t ath12k_debugfs_dump_device_mgmt_srng_stats_extn(struct ath12k_base *ab, char *buf,
+ 							int len, int size)
+ {
+ 	return len;
+ }
+ 
+-int ath12k_wifi8_mgmt_dump_ring_stats_extn(struct ath12k_mgmt *mgmt, char *buf, int size,
++static inline int ath12k_wifi8_mgmt_dump_ring_stats_extn(struct ath12k_mgmt *mgmt, char *buf, int size,
+ 					   int len)
+ {
+ 	return len;
+ }
+ 
+-static int
++static inline int
+ ath12k_wmi_pull_reg_hw_blocklist_extn(struct ath12k_base *ab, struct sk_buff *skb,
+ 				      struct ath12k_reg_info_extn *reg_info_extn)
+ {
+@@ -918,7 +918,7 @@
+ 	return false;
+ }
+ 
+-int ath12k_validate_6ghz_chandef_extn(struct ieee80211_hw *hw,
++static inline int ath12k_validate_6ghz_chandef_extn(struct ieee80211_hw *hw,
+ 				      struct ieee80211_vif *vif,
+ 				      unsigned int link_id,
+ 				      const struct cfg80211_chan_def *chandef,
+--- a/drivers/net/wireless/ath/ath12k/qcn_extns/dp_stats_extn.h
++++ b/drivers/net/wireless/ath/ath12k/qcn_extns/dp_stats_extn.h
+@@ -14,7 +14,7 @@
+ 
+ #ifndef CPTCFG_QCN_EXTN
+ 
+-static void ath12k_dp_rx_scan_radio_stats_update(
++static inline void ath12k_dp_rx_scan_radio_stats_update(
+ 		struct ath12k_telemetry_dp_vif *telemetry_vif_stats,
+ 		struct ath12k_dp_rx_scan_radio_stats *scan_radio_stats)
+ {
+--- a/drivers/net/wireless/ath/ath12k/qcn_extns/me_snoop_extn.h
++++ b/drivers/net/wireless/ath/ath12k/qcn_extns/me_snoop_extn.h
+@@ -18,26 +18,26 @@
+ 
+ #ifndef CPTCFG_QCN_EXTN
+ 
+-void ath12k_me_snoop_list_init_extn(struct ath12k_me_snoop_list *list)
++static inline void ath12k_me_snoop_list_init_extn(struct ath12k_me_snoop_list *list)
+ {
+ }
+ 
+-void ath12k_me_snoop_list_flush_extn(struct ath12k_me_snoop_list *list)
++static inline void ath12k_me_snoop_list_flush_extn(struct ath12k_me_snoop_list *list)
+ {
+ }
+ 
+-struct ath12k_me_peer_grp *ath12k_me_snoop_grp_find(struct ath12k_dp_vif *dp_vif,
++static inline struct ath12k_me_peer_grp *ath12k_me_snoop_grp_find(struct ath12k_dp_vif *dp_vif,
+ 						    struct sk_buff *skb)
+ {
+ 	return NULL;
+ }
+ 
+-bool ath12k_me_snoop_filter_src(struct ath12k_me_peer *peer, union nf_inet_addr *addr)
++static inline bool ath12k_me_snoop_filter_src(struct ath12k_me_peer *peer, union nf_inet_addr *addr)
+ {
+ 	return false;
+ }
+ 
+-int ath12k_dp_me_tx_ucast_grp_extn(struct ath12k_dp *dp, struct ath12k_dp_vif *dp_vif,
++static inline int ath12k_dp_me_tx_ucast_grp_extn(struct ath12k_dp *dp, struct ath12k_dp_vif *dp_vif,
+ 				   struct ath12k_dp_link_vif *dp_link_vif,
+ 				   struct ath12k_dp_peer *peer,
+ 				   void *app_data,
+@@ -46,16 +46,16 @@
+ 	return 0;
+ }
+ 
+-int ath12k_me_snoop_event_notify(struct notifier_block *nb, unsigned long action, void *data)
++static inline int ath12k_me_snoop_event_notify(struct notifier_block *nb, unsigned long action, void *data)
+ {
+ 	return 0;
+ }
+ 
+-void  ath12k_core_me_notifier_register_extn(struct ath12k_base *ab)
++static inline void  ath12k_core_me_notifier_register_extn(struct ath12k_base *ab)
+ {
+ }
+ 
+-void ath12k_core_me_notifier_unregister_extn(struct ath12k_base *ab)
++static inline void ath12k_core_me_notifier_unregister_extn(struct ath12k_base *ab)
+ {
+ }
+ 
+--- a/drivers/net/wireless/ath/ath12k/qcn_extns/vendor_extn.h
++++ b/drivers/net/wireless/ath/ath12k/qcn_extns/vendor_extn.h
+@@ -191,7 +191,7 @@
+ 	return;
+ }
+ 
+-int ath12k_vendor_rule_config_notify(struct wiphy *wiphy,
++static inline int ath12k_vendor_rule_config_notify(struct wiphy *wiphy,
+ 				     struct wireless_dev *wdev,
+ 				     const void *data,
+ 				     int data_len)
+@@ -199,26 +199,26 @@
+ 	return -1;
+ }
+ 
+-int ath12k_vendor_set_wifi_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_set_wifi_params_extn(struct wiphy *wiphy,
+ 				       struct wireless_dev *wdev,
+ 				       struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_set_wiphy_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_set_wiphy_params_extn(struct wiphy *wiphy,
+ 					struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_set_wiphy_sr_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_set_wiphy_sr_params_extn(struct wiphy *wiphy,
+ 					   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_get_wifi_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_get_wifi_params_extn(struct wiphy *wiphy,
+ 				       struct wireless_dev *wdev,
+ 				       struct ath12k_wifi_generic_params *params,
+ 				       u64 *value)
+@@ -226,14 +226,14 @@
+     return -1;
+ }
+ 
+-int ath12k_vendor_get_wiphy_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_get_wiphy_params_extn(struct wiphy *wiphy,
+ 					struct ath12k_wifi_generic_params *params,
+ 					u32 *value)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_get_wiphy_sr_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_get_wiphy_sr_params_extn(struct wiphy *wiphy,
+ 					   struct ath12k_wifi_generic_params *params,
+ 					   char value[], size_t length)
+ {
+@@ -266,13 +266,13 @@
+ {
+ }
+ 
+-int ath12k_vendor_set_wiphy_hwaddr_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_set_wiphy_hwaddr_extn(struct wiphy *wiphy,
+ 					struct ath12k_wifi_generic_params *params)
+ {
+ 	return -1;
+ }
+ 
+-int ath12k_vendor_derive_link_bss_addr_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_derive_link_bss_addr_extn(struct wiphy *wiphy,
+ 					    struct wireless_dev *wdev,
+ 					    const void *data,
+ 					    int data_len)
+@@ -301,7 +301,7 @@
+ {
+ }
+ 
+-int ath12k_vendor_dcs_config_handler(struct wiphy *wihpy,
++static inline int ath12k_vendor_dcs_config_handler(struct wiphy *wihpy,
+ 				     struct wireless_dev *wdev,
+ 				     const void *data,
+ 				     int data_len)
+@@ -320,18 +320,18 @@
+ 	return -1;
+ }
+ 
+-static int ath12k_get_dp_rx_scan_radio_stats_len(void)
++static inline int ath12k_get_dp_rx_scan_radio_stats_len(void)
+ {
+ 	return 0;
+ }
+ 
+-static int ath12k_fill_rx_scan_radio_stats(struct sk_buff *vendor_event,
++static inline int ath12k_fill_rx_scan_radio_stats(struct sk_buff *vendor_event,
+ 		struct ath12k_dp_rx_scan_radio_stats *rx_scan_radio_stats)
+ {
+ 	return 0;
+ }
+ 
+-int ath12k_vendor_dcs_sim_handler(struct wiphy *wihpy,
++static inline int ath12k_vendor_dcs_sim_handler(struct wiphy *wihpy,
+ 				  struct wireless_dev *wdev,
+ 				  const void *data,
+ 				  int data_len)
+@@ -339,7 +339,7 @@
+ 	return -1;
+ }
+ 
+-int ath12k_vendor_reg_params_handler(struct wiphy *wiphy,
++static inline int ath12k_vendor_reg_params_handler(struct wiphy *wiphy,
+ 				     struct wireless_dev *wdev,
+ 				     const void *data,
+ 				     int data_len)
+@@ -347,56 +347,56 @@
+ 	return -1;
+ }
+ 
+-int ath12k_vendor_enable_sounding_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_enable_sounding_extn(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_set_sounding_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_set_sounding_params_extn(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_set_mu_sounding_params_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_set_mu_sounding_params_extn(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+-{
++}
+ 
+-int ath12k_vendor_sched_mu_enable(struct wiphy *wiphy,
++static inline int ath12k_vendor_sched_mu_enable(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_sched_ofdma_enable(struct wiphy *wiphy,
++static inline int ath12k_vendor_sched_ofdma_enable(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_set_nav_override_config_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_set_nav_override_config_extn(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_get_nav_override_config_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_get_nav_override_config_extn(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+     return -1;
+ }
+ 
+-int ath12k_vendor_peer_ulofdma_rtd_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_peer_ulofdma_rtd_extn(struct wiphy *wiphy,
+                   struct wireless_dev *wdev,
+                   struct ath12k_wifi_generic_params *params)
+ {
+@@ -412,7 +412,7 @@
+     return -1;
+ }
+ 
+-int ath12k_vendor_wifi_config_handler_extn(struct wiphy *wiphy,
++static inline int ath12k_vendor_wifi_config_handler_extn(struct wiphy *wiphy,
+ 					   struct wireless_dev *wdev,
+ 					   struct ath12k_wifi_generic_params *wifi_params)
+ {

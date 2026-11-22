@@ -482,7 +482,6 @@ define Build/Prepare
 	mkdir -p $(EXTNS_DIR)
 	$(TAR) -xf $(DL_DIR)/wlan-open-extns-$(PKG_EXTNS_VERSION).tar.zst \
 		-C $(EXTNS_DIR) --strip-components=1
-ifdef CONFIG_PACKAGE_QCN_EXTN
 	$(CP) $(EXTNS_DIR)/subsys/src $(PKG_BUILD_DIR)/net/mac80211/qcn_extns
 	$(CP) $(EXTNS_DIR)/ath/ath12k/src $(PKG_BUILD_DIR)/drivers/net/wireless/ath/ath12k/qcn_extns
 	$(CP) $(EXTNS_DIR)/ath/wifi7/src $(PKG_BUILD_DIR)/drivers/net/wireless/ath/ath12k/wifi7/qcn_extns
@@ -490,7 +489,6 @@ ifdef CONFIG_PACKAGE_QCN_EXTN
 	$(CP) $(EXTNS_DIR)/ath/wifi8/src $(PKG_BUILD_DIR)/drivers/net/wireless/ath/ath12k/wifi8/qcn_extns
 	$(CP) $(EXTNS_DIR)/subsys/src/cfg80211_dfs_extn.c $(PKG_BUILD_DIR)/net/wireless/cfg80211_dfs_extn.c
 	$(CP) $(EXTNS_DIR)/subsys/src/cfg80211_dfs_extn.h $(PKG_BUILD_DIR)/net/wireless/cfg80211_dfs_extn.h
-endif
 	rm -rf $(EXTNS_DIR)
 	[ ! -d ./src/ ] || $(CP) ./src/. $(PKG_BUILD_DIR)
 
