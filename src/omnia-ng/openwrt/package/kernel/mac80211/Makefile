@@ -168,7 +168,6 @@ endif
 ifneq ($(wildcard ./files/lib/wifi/pre_post_wifi_operations.sh),)
 	$(INSTALL_DATA) ./files/lib/wifi/pre_post_wifi_operations.sh $(1)/lib/wifi/
 endif
-	$(INSTALL_BIN) ./files/lib/performance.sh $(1)/lib
 	$(INSTALL_BIN) ./files/lib/smp_affinity_settings.sh $(1)/lib
 	$(INSTALL_BIN) ./files/lib/boost_performance.sh $(1)/lib
 	$(INSTALL_BIN) ./files/lib/mandatory_dp_stats.sh $(1)/lib
