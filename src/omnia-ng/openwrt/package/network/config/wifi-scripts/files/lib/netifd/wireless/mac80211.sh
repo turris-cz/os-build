@@ -44,6 +44,8 @@ configure_hmmc_denylist_all() {
 	local action="$1"
 	local vap
 
+	command -v wlanconfig >/dev/null || return 0
+
 	for vap in $(ls /sys/class/net/ 2>/dev/null); do
 		# Skip non-wireless interfaces: only process VAPs that have the
 		# phy80211 symlink created by the mac80211 stack.
