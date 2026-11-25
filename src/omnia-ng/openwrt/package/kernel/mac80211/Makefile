@@ -275,6 +275,7 @@ define KernelPackage/mac80211/config
         if PACKAGE_kmod-qca-nss-sfe
 	   config PACKAGE_MAC80211_SFE_SUPPORT
 		   bool "Enable sfe support for IPQ platform"
+		   depends on PACKAGE_QCN_EXTN
 		   default y
 		   help
 		     This option enables support for qca sfe in QCA boards
