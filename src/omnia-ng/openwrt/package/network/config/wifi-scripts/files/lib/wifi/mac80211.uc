@@ -535,9 +535,6 @@ function generate_config(info, name, single_wiphy, id, radio_idx, is_scan) {
 	let channel = band.default_channel;
 
 	if (single_wiphy) {
-		let start_freq = radio_idx.first_freq;
-		let end_freq = radio_idx.last_freq;
-		channels = get_channel_list(start_freq, end_freq);
 		if (band_name == "6G") {
 			let start_freq = radio_idx.first_freq;
 			if (freq_to_channel(start_freq) >= 129)
@@ -565,9 +562,6 @@ function generate_config(info, name, single_wiphy, id, radio_idx, is_scan) {
 			else
 				channel = 49;
 		}
-		/* Populate channels from the enabled-frequency range stored by wifi-detect.uc */
-		if (band.first_channel && band.last_channel)
-			channels = band.first_channel + "-" + band.last_channel;
 	}
 
 	if (band_name == "2G")
@@ -596,9 +590,6 @@ if (radio_idx != null) {
 	print(`set ${s}.radio='${radio_idx.idx}'
 `);
 }
-
-if (channels)
-	print(`set ${s}.channels='${channels}'`);
 
 print(`
 set ${s}.htmode='${htmode}'
