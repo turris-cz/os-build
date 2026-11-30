@@ -2097,7 +2097,8 @@ enable_smp_affinity_wifi() {
 					enable_affinity_al02_c20
 					;;
 			ap-al02-c6 | \
-			ap-al06)
+			ap-al06 | \
+			turris-omnia-ng)
 					#case for rdp433 (IPQ9574(2.4 GHz) + QCN9274(5 and 6 GHz))
 					enable_affinity_al02_c6
 					;;
