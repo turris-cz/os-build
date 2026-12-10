@@ -2,12 +2,12 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=qca-ssdk
 PKG_RELEASE:=1
-PKG_VERSION:=1.0.r26
+PKG_VERSION:=1.1.r40
 
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/qca-ssdk.git
 PKG_SOURCE_PROTO:=git
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
-PKG_MIRROR_HASH:=fe24b2c2990c2131392345b89bcb4a998be2e4230431b7d026680fdc573e5c5f
+PKG_SOURCE_VERSION:=5fd361c421fc5bffd108e4345fc2348d2b24a7e1
+PKG_MIRROR_HASH:=f89325f77cd0d9a361e2beb61ace38002ac871e8c90376cd8d758c5509dae62a
 
 PKG_FLAGS:=nonshared
 PKG_BUILD_PARALLEL:=1
@@ -21,7 +21,7 @@ define KernelPackage/qca-ssdk
   CATEGORY:=Kernel modules
   SUBMENU:=Network Devices
   TITLE:=Qualcom SSDK switch driver
-  DEPENDS:=@(TARGET_ipq95xx) +kmod-qca-nss-phy
+  DEPENDS:=@(TARGET_ipq95xx) +kmod-qca-nss-phy +kmod-qca8k-cc +kmod-qca8084
   FILES:=$(PKG_BUILD_DIR)/mk/qca-ssdk.ko
   AUTOLOAD:=$(call AutoLoad,30,qca-ssdk)
 endef

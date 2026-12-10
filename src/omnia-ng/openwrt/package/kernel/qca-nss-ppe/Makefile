@@ -3,12 +3,12 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=qca-nss-ppe
 PKG_RELEASE:=1
-PKG_VERSION:=1.0.r26
+PKG_VERSION:=1.0.r40
 
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/nss-ppe.git
 PKG_SOURCE_PROTO:=git
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
-PKG_MIRROR_HASH:=db0fd7c520c86a87159bb9b6eed5fb43c93adb7a78e89b898e87a738e37f79b7
+PKG_SOURCE_VERSION:=2643ee23ccf7bc9fbe03c1268d8d1dc4846a0b72
+PKG_MIRROR_HASH:=8ec3306556aa3691dbf4722259b5d4eec89ca3932488d2f62ea22cd02419851b
 
 PKG_BUILD_DEPENDS :=
 MAKE_OPTS:=
@@ -27,7 +27,7 @@ define KernelPackage/qca-nss-ppe
   SUBMENU:=Network Devices
   TITLE:=Kernel driver for PPE (core driver)
   DEPENDS:=@TARGET_ipq95xx||TARGET_ipq53xx||TARGET_ipq54xx||TARGET_ipq96xx||TARGET_ipq52xx\
-		+kmod-qca-ssdk \
+		+kmod-qca-ssdk +kmod-qca-nss-debug \
 		+!(TARGET_ipq53xx_ipq53xx_32_QSDK_256||TARGET_ipq54xx_ipq54xx_32_QSDK_256):kmod-nat46
   FILES:=$(PKG_BUILD_DIR)/drv/ppe_drv/qca-nss-ppe.ko
   AUTOLOAD:=$(call AutoLoad,31,qca-nss-ppe)
@@ -58,6 +58,7 @@ EXTRA_CFLAGS+= \
 	-I$(STAGING_DIR)/usr/include/qca-ssdk \
 	-I$(STAGING_DIR)/usr/include/qca-ssdk/fal \
 	-I$(STAGING_DIR)/usr/include/qca-ssdk/init \
+	-I$(STAGING_DIR)/usr/include/qca-nss-debug \
 	-I$(STAGING_DIR)/usr/include/nat46 \
 
 MAKE_OPTS+=ppe-drv=y
@@ -73,6 +74,7 @@ endif
 ifneq ($(CONFIG_KERNEL_IPQ_MEM_PROFILE),256)
 ifneq ($(CONFIG_LOWMEM_FLASH),y)
 MAKE_OPTS+=PPE_IPSEC_ENABLE=y
+MAKE_OPTS+=PPE_TUN_ENABLE=y
 endif
 endif
 

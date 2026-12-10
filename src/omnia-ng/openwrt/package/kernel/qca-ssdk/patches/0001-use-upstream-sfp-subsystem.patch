@@ -1,16 +1,20 @@
+diff --git a/include/init/ssdk_plat.h b/include/init/ssdk_plat.h
+index d6ce2d5..ddee419 100644
 --- a/include/init/ssdk_plat.h
 +++ b/include/init/ssdk_plat.h
-@@ -387,6 +387,7 @@ struct qca_phy_priv {
- 	/*sfp_medium_pin, use to select sfp medium or not in combo mode*/
- 	a_uint32_t sfp_medium_pin[SW_MAX_NR_PORT];
+@@ -447,6 +447,7 @@ struct qca_phy_priv {
+ 	u8 __iomem *hw_addr;
+ 	u8 __iomem *uniphy_hw_addr;
  	a_uint32_t uniphy_clk_output[SSDK_UNIPHY_INSTANCE2];
 +	struct device_node *port_node[SW_MAX_NR_PORT];
- /*qca808x_start*/
- };
- 
+ 	struct ssdk_ppe_tunnel_priv tnl_priv;
+ 	struct ssdk_module_cnt_priv ssdk_module_cnt;
+ 	/* Shaper rate tables for multi-device support */
+diff --git a/src/hsl/phy/hsl_phy.c b/src/hsl/phy/hsl_phy.c
+index 0c3aeb1..50693fb 100644
 --- a/src/hsl/phy/hsl_phy.c
 +++ b/src/hsl/phy/hsl_phy.c
-@@ -353,7 +353,7 @@ int qca_ssdk_phy_info_init(a_uint32_t de
+@@ -211,7 +211,7 @@ int qca_ssdk_phy_info_init(a_uint32_t dev_id)
  }
  void qca_ssdk_port_bmp_init(a_uint32_t dev_id)
  {
@@ -19,9 +23,11 @@
  
  	return;
  }
+diff --git a/src/hsl/phy/sfp_phy.c b/src/hsl/phy/sfp_phy.c
+index 820f20e..7423a63 100644
 --- a/src/hsl/phy/sfp_phy.c
 +++ b/src/hsl/phy/sfp_phy.c
-@@ -28,6 +28,9 @@
+@@ -17,6 +17,9 @@
  #include <linux/module.h>
  #include <linux/phy.h>
  #include <linux/gpio.h>
@@ -31,10 +37,18 @@
  #include "ssdk_plat.h"
  #include "ssdk_phy_i2c.h"
  #include "ssdk_dts.h"
-@@ -37,18 +40,388 @@
+@@ -30,570 +33,456 @@
  
  static a_bool_t sfp_phy_drv_registered = A_FALSE;
  
+-static int sfp_eeprom_i2c_read(struct phy_device *phydev, u32 bus_addr,
+-	u8 dev_addr, void *buf, size_t len)
+-{
+-	struct mii_bus *miibus;
+-	struct qcom_mdio_i2c_data *bus_priv;
+-	struct i2c_msg msgs[2];
+-	size_t this_len;
+-	int ret;
 +static const phy_interface_t sfp_interface_preference[] = {
 +	PHY_INTERFACE_MODE_USXGMII,
 +	PHY_INTERFACE_MODE_10GBASER,
@@ -42,12 +56,40 @@
 +	PHY_INTERFACE_MODE_SGMII,
 +	PHY_INTERFACE_MODE_1000BASEX,
 +};
-+
+ 
+-	if (!phydev)
+-		return -EINVAL;
+-	miibus = phydev->mdio.bus;
+-	if (!miibus)
+-		return -EINVAL;
 +static unsigned long mac_capabilities = MAC_SYM_PAUSE | MAC_10 | MAC_100 | MAC_1000FD | MAC_2500FD | MAC_10000FD;
-+
+ 
+-	if(!strstr(phydev->mdio.bus->id, "i2c")) {
+-		struct qca_phy_priv *priv = phydev->priv;
+-		return qca_i2c_data_get(priv->device_id, bus_addr, dev_addr, buf, len);
+-	}
 +struct sfp_priv {
 +	struct phy_device *upstream_phydev;
-+
+ 
+-	msgs[0].addr = bus_addr;
+-	msgs[0].flags = 0;
+-	msgs[0].len = 1;
+-	msgs[0].buf = &dev_addr;
+-	msgs[1].addr = bus_addr;
+-	msgs[1].flags = I2C_M_RD;
+-	msgs[1].len = len;
+-	msgs[1].buf = buf;
+-
+-	bus_priv = miibus->priv;
+-	while (len) {
+-		this_len = len;
+-		msgs[1].len = this_len;
+-		ret = i2c_transfer(bus_priv->i2c, msgs, ARRAY_SIZE(msgs));
+-		if (ret < 0)
+-			return ret;
+-
+-		if (ret != ARRAY_SIZE(msgs))
+-			break;
 +	__ETHTOOL_DECLARE_LINK_MODE_MASK(sfp_support);
 +	DECLARE_PHY_INTERFACE_MASK(sfp_interfaces);
 +	bool sfp_may_have_phy;
@@ -56,12 +98,17 @@
 +	__ETHTOOL_DECLARE_LINK_MODE_MASK(supported);
 +	struct phy_device *phydev;
 +	bool module_present;
-+
+ 
+-		msgs[1].buf += this_len;
+-		dev_addr += this_len;
+-		len -= this_len;
+-	}
 +	struct {
 +		uint32_t dev, port;
 +	} hw;
 +};
-+
+ 
+-	return msgs[1].buf - (u8 *)buf;
 +static struct sfp_priv *get_sfp_priv(struct phy_device *phydev)
 +{
 +	struct qca_phy_priv *priv = phydev->priv;
@@ -74,10 +121,14 @@
 +		return &privs[1];
 +	else
 +		return NULL;
-+}
-+
+ }
+ 
+-static int
+-sfp_module_info(struct phy_device *phydev, struct ethtool_modinfo *modinfo)
 +static const char *sfp_priv_netdev_name(struct sfp_priv *pl)
-+{
+ {
+-	a_uint8_t mod_compliance = 0, addrmode = 0;
+-	int ret;
 +	if (pl->upstream_phydev->attached_dev)
 +		return netdev_name(pl->upstream_phydev->attached_dev);
 +	else if (pl->hw.port == 5)
@@ -87,7 +138,19 @@
 +	else
 +		return "unknown";
 +}
-+
+ 
+-	ret  = sfp_eeprom_i2c_read(phydev, 0x50, 0x5e, &mod_compliance, 1);
+-	if (ret < 0)
+-		return ret;
+-	ret = sfp_eeprom_i2c_read(phydev, 0x50, 0x5c, &addrmode, 1);
+-	if (ret < 0)
+-		return ret;
+-	if ((mod_compliance != 0) && !(addrmode & BIT(2))) {
+-		modinfo->type = ETH_MODULE_SFF_8472;
+-		modinfo->eeprom_len = ETH_MODULE_SFF_8472_LEN;
+-	} else {
+-		modinfo->type = ETH_MODULE_SFF_8079;
+-		modinfo->eeprom_len = ETH_MODULE_SFF_8079_LEN;
 +static int sfp_iface_to_speed(phy_interface_t iface)
 +{
 +	switch (iface) {
@@ -97,13 +160,21 @@
 +	case PHY_INTERFACE_MODE_SGMII: return SPEED_1000;
 +	case PHY_INTERFACE_MODE_1000BASEX: return SPEED_1000;
 +	default: return SPEED_1000;
-+	}
-+}
-+
+ 	}
+-
+-	return 0;
+ }
+ 
+-static int
+-sfp_module_eeprom(struct phy_device *phydev, struct ethtool_eeprom *ee, u8 *data)
 +static int sfp_module_config_optical(struct sfp_priv *pl, const unsigned long *advertising)
-+{
+ {
+-	a_uint32_t f, l, len;
+-	int ret;
 +	DECLARE_PHY_INTERFACE_MASK(interfaces) = {};
-+
+ 
+-	if (ee->len == 0)
+-		return -EINVAL;
 +	if (1) {
 +		if (linkmode_test_bit(ETHTOOL_LINK_MODE_10000baseCR_Full_BIT, advertising) ||
 +		    linkmode_test_bit(ETHTOOL_LINK_MODE_10000baseT_Full_BIT, advertising) ||
@@ -111,7 +182,19 @@
 +		    linkmode_test_bit(ETHTOOL_LINK_MODE_10000baseSR_Full_BIT, advertising) ||
 +		    linkmode_test_bit(ETHTOOL_LINK_MODE_10000baseLR_Full_BIT, advertising))
 +			__set_bit(PHY_INTERFACE_MODE_10GBASER, interfaces);
-+
+ 
+-	/* the first byte is ee->offset, and the last byte is ee->offset + ee->len */
+-	f = ee->offset;
+-	l = ee->offset + ee->len;
+-	/* read the information of 0x50 */
+-	if (f < ETH_MODULE_SFF_8079_LEN) {
+-		len = (l > ETH_MODULE_SFF_8079_LEN) ? ETH_MODULE_SFF_8079_LEN : l;
+-		len -= f;
+-		ret = sfp_eeprom_i2c_read(phydev, 0x50, f, data, len);
+-		if (ret < 0)
+-			return ret;
+-		f += len;
+-		data += len;
 +		if (linkmode_test_bit(ETHTOOL_LINK_MODE_2500baseX_Full_BIT, advertising) ||
 +		    linkmode_test_bit(ETHTOOL_LINK_MODE_2500baseT_Full_BIT, advertising))
 +			__set_bit(PHY_INTERFACE_MODE_2500BASEX, interfaces);
@@ -123,7 +206,16 @@
 +		for (int i = 0; i < ARRAY_SIZE(sfp_interface_preference); i++)
 +			__assign_bit(sfp_interface_preference[i], interfaces,
 +				     test_bit(sfp_interface_preference[i], pl->sfp_interfaces));
-+	}
+ 	}
+-	/* read the information of 0x51 */
+-	if (f < ETH_MODULE_SFF_8472_LEN && l > ETH_MODULE_SFF_8079_LEN) {
+-		len = (l > ETH_MODULE_SFF_8472_LEN) ? ETH_MODULE_SFF_8472_LEN : l;
+-		len -= f;
+-		f -= ETH_MODULE_SFF_8079_LEN;
+-
+-		ret = sfp_eeprom_i2c_read(phydev, 0x51, f, data, len);
+-		if (ret < 0)
+-			return ret;
 +
 +	if (phy_interface_empty(interfaces)) {
 +		pr_err("%s: unsupported SFP module: no common interface modes\n", sfp_priv_netdev_name(pl));
@@ -139,16 +231,27 @@
 +			pl->force_link_down_once = true;
 +			break;
 +		}
-+	}
-+
-+	return 0;
-+}
-+
+ 	}
+ 
+ 	return 0;
+ }
+ 
+-static int
+-sfp_phy_probe(struct phy_device *pdev)
 +static int sfp_module_insert(void *upstream, const struct sfp_eeprom_id *id)
-+{
+ {
+-	fal_port_t port;
+-	struct qca_phy_priv *priv = pdev->priv;
 +	struct phy_device *phydev = upstream;
 +	struct sfp_priv *pl = get_sfp_priv(phydev);
-+
+ 
+-	port = qca_ssdk_phydev_to_port(priv->device_id, pdev);
+-	if (A_TRUE == hsl_port_feature_get(priv->device_id, port, PHY_F_SFP_SGMII)) {
+-		pdev->autoneg = AUTONEG_ENABLE;
+-	} else {
+-		pdev->autoneg = AUTONEG_DISABLE;
+-	}
+-	return 0;
 +	pl->module_present = true;
 +
 +	linkmode_zero(pl->sfp_support);
@@ -163,10 +266,13 @@
 +	linkmode_copy(phydev->advertising, pl->sfp_support);
 +
 +	return sfp_module_config_optical(pl, phydev->advertising);
-+}
-+
+ }
+ 
+-static void
+-sfp_phy_remove(struct phy_device *pdev)
 +static int sfp_module_start(void *upstream)
-+{
+ {
+-	return;
 +	struct phy_device *phydev = upstream;
 +	struct sfp_priv *pl = get_sfp_priv(phydev);
 +
@@ -181,282 +287,37 @@
 +		return 0;
 +
 +	return sfp_module_config_optical(pl, phydev->advertising);
-+}
-+
+ }
+ 
+-static int
+-sfp_phy_config_aneg(struct phy_device *pdev)
 +static void sfp_module_remove(void *upstream)
-+{
+ {
 +	struct phy_device *phydev = upstream;
 +	struct sfp_priv *pl = get_sfp_priv(phydev);
-+
+ 
+-	return 0;
 +	pr_debug("%s\n", __func__);
 +
 +	pl->module_present = false;
-+}
-+
+ }
+ 
+-static int
+-sfp_phy_aneg_done(struct phy_device *pdev)
 +static void sfp_module_stop(void *upstream)
-+{
+ {
 +	struct sfp_priv *pl = get_sfp_priv(upstream);
-+
+ 
+-	return SFP_ANEG_DONE;
 +	pr_debug("%s\n", __func__);
 +	if (pl->phydev)
 +		phy_stop(pl->phydev);
-+}
-+
-+static void sfp_module_link_down(void *upstream)
-+{
-+	struct sfp_priv *pl = get_sfp_priv(upstream);
-+
-+	pl->link_config.link = 0;
-+
-+	pr_debug("%s\n", __func__);
-+}
-+
-+static void sfp_module_link_up(void *upstream)
-+{
-+	struct sfp_priv *pl = get_sfp_priv(upstream);
-+
-+	if (!pl->phydev) {
-+		pl->link_config.link = 1;
-+		pl->link_config.speed = sfp_iface_to_speed(pl->link_config.interface);
-+		pl->link_config.duplex = 1;
-+	}
-+
-+	pr_debug("%s\n", __func__);
-+}
-+
-+static int is_empty_linkmode(const unsigned long *linkmode)
-+{
-+	__ETHTOOL_DECLARE_LINK_MODE_MASK(tmp) = { 0, };
-+
-+	phylink_set_port_modes(tmp);
-+	phylink_set(tmp, Autoneg);
-+	phylink_set(tmp, Pause);
-+	phylink_set(tmp, Asym_Pause);
-+
-+	return linkmode_subset(linkmode, tmp);
-+}
-+
-+static int validate(unsigned long *supported, const unsigned long *interfaces, struct phylink_link_state *state)
-+{
-+	__ETHTOOL_DECLARE_LINK_MODE_MASK(all_adv) = { 0, };
-+	__ETHTOOL_DECLARE_LINK_MODE_MASK(all_s) = { 0, };
-+	__ETHTOOL_DECLARE_LINK_MODE_MASK(s);
-+	struct phylink_link_state t;
-+	int intf;
-+
-+	for (intf = 0; intf < PHY_INTERFACE_MODE_MAX; intf++) {
-+		if (test_bit(intf, interfaces)) {
-+			linkmode_copy(s, supported);
-+
-+			t = *state;
-+			t.interface = intf;
-+
-+			phylink_validate_mask_caps(s, &t, mac_capabilities);
-+			if (!is_empty_linkmode(s)) {
-+				linkmode_or(all_s, all_s, s);
-+				linkmode_or(all_adv, all_adv, t.advertising);
-+			}
-+		}
-+	}
-+
-+	linkmode_copy(supported, all_s);
-+	linkmode_copy(state->advertising, all_adv);
-+
-+	return is_empty_linkmode(supported) ? -EINVAL : 0;
-+}
-+
-+static void sfp_set_config(struct phy_device *phydev, unsigned long *supported, struct phylink_link_state *state)
-+{
-+	struct sfp_priv *pl = get_sfp_priv(phydev);
-+//	bool changed = false;
-+
-+	if (!linkmode_equal(pl->supported, supported)) {
-+		linkmode_copy(pl->supported, supported);
-+//		changed = true;
-+	}
-+
-+	if (!linkmode_equal(pl->link_config.advertising, state->advertising)) {
-+		linkmode_copy(pl->link_config.advertising, state->advertising);
-+//		changed = true;
-+	}
-+
-+	if (pl->link_config.interface != state->interface) {
-+		pl->link_config.interface = state->interface;
-+//		changed = true;
-+		pr_info("%s: switched to %s link mode\n", sfp_priv_netdev_name(pl), phy_modes(state->interface));
-+	}
-+
-+//	if (changed)
-+//		sfp_mac_config(phydev);
-+}
-+
-+static void sfp_phy_link_change(struct phy_device *phydev, bool up)
-+{
-+	struct sfp_priv *pl = (void *)phydev->phylink;
-+
-+	pl->link_config.link = up;
-+	pl->link_config.speed = phydev->speed;
-+	pl->link_config.duplex = phydev->duplex;
-+
-+	if (pl->link_config.interface != phydev->interface) {
-+		pl->link_config.interface = phydev->interface;
-+		pr_info("%s: switched to %s link mode\n", sfp_priv_netdev_name(pl), phy_modes(phydev->interface));
-+	}
-+}
-+
-+static int sfp_module_connect_phy(void *upstream, struct phy_device *phy)
-+{
-+	struct phy_device *phydev = upstream;
-+	__ETHTOOL_DECLARE_LINK_MODE_MASK(support1);
-+	__ETHTOOL_DECLARE_LINK_MODE_MASK(support);
-+	struct phylink_link_state config;
-+	struct sfp_priv *pl = get_sfp_priv(phydev);
-+	int err;
-+
-+	for (int i = 0; i < ARRAY_SIZE(sfp_interface_preference); i++)
-+		__set_bit(sfp_interface_preference[i], phy->host_interfaces);
-+
-+	linkmode_copy(support, phy->supported);
-+
-+	memset(&config, 0, sizeof(config));
-+	linkmode_copy(config.advertising, phy->advertising);
-+	config.interface = PHY_INTERFACE_MODE_NA;
-+	config.speed = SPEED_UNKNOWN;
-+	config.duplex = DUPLEX_UNKNOWN;
-+	config.pause = MLO_PAUSE_AN;
-+
-+	if (validate(support, phy->host_interfaces, &config)) {
-+		pr_err("%s: validation with support %*pb failed\n", sfp_priv_netdev_name(pl), __ETHTOOL_LINK_MODE_MASK_NBITS, support);
-+		return -EMEDIUMTYPE;
-+	}
-+
-+	config.interface = sfp_select_interface(phydev->sfp_bus, config.advertising);
-+	if (config.interface == PHY_INTERFACE_MODE_NA) {
-+		pr_err("%s: selection of interface failed, advertisement %*pb\n", sfp_priv_netdev_name(pl), __ETHTOOL_LINK_MODE_MASK_NBITS, config.advertising);
-+		return -EINVAL;
-+	}
-+
-+	linkmode_copy(support1, support);
-+	phylink_validate_mask_caps(support1, &config, mac_capabilities);
-+	if (is_empty_linkmode(support1)) {
-+		pr_err("%s: validation of %s with support %*pb failed\n", sfp_priv_netdev_name(pl), phy_modes(config.interface), __ETHTOOL_LINK_MODE_MASK_NBITS, support);
-+		return -EINVAL;
-+	}
-+
-+	sfp_set_config(phydev, support, &config);
-+
-+	/* phylink_attach_phy */
-+	phy->interface = config.interface;
-+	phy->phylink = (void *)pl;
-+	phy->phy_link_change = sfp_phy_link_change;
-+
-+	err = phy_init_hw(phy);
-+	if (err < 0)
-+		return err;
-+
-+	phy_resume(phy);
-+
-+	/* phylink_bringup_phy */
-+	pl->phydev = phy;
-+
-+	linkmode_copy(phydev->supported, phy->supported);
-+	linkmode_copy(phydev->advertising, phy->advertising);
-+
-+	return 0;
-+}
-+
-+static void sfp_module_disconnect_phy(void *upstream)
-+{
-+	struct sfp_priv *pl = get_sfp_priv(upstream);
-+	struct phy_device *phy = pl->phydev;
-+
-+	pl->phydev = NULL;
-+
-+	phy_suspend(phy);
-+	phy->phylink = NULL;
-+
-+	pr_debug("%s\n", __func__);
-+}
-+
-+static const struct sfp_upstream_ops sfp_upstream_ops = {
-+	.attach = phy_sfp_attach,
-+	.detach = phy_sfp_detach,
-+	.module_insert = sfp_module_insert,
-+	.module_remove = sfp_module_remove,
-+	.module_start = sfp_module_start,
-+	.module_stop = sfp_module_stop,
-+	.link_down = sfp_module_link_down,
-+	.link_up = sfp_module_link_up,
-+	.connect_phy = sfp_module_connect_phy,
-+	.disconnect_phy = sfp_module_disconnect_phy,
-+};
-+
- static int
- sfp_phy_probe(struct phy_device *pdev)
- {
--	fal_port_t port;
- 	struct qca_phy_priv *priv = pdev->priv;
-+	fal_port_t port = qca_ssdk_phydev_to_port(priv->device_id, pdev);
- 
--	port = qca_ssdk_phydev_to_port(priv->device_id, pdev);
- 	if (A_TRUE == hsl_port_feature_get(priv->device_id, port, PHY_F_SFP_SGMII)) {
- 		pdev->autoneg = AUTONEG_ENABLE;
- 	} else {
- 		pdev->autoneg = AUTONEG_DISABLE;
- 	}
-+
-+	if (1) {
-+		struct sfp_bus *bus = sfp_bus_find_fwnode(&priv->port_node[port]->fwnode);
-+		struct sfp_priv *pl = get_sfp_priv(pdev);
-+
-+		pl->upstream_phydev = pdev;
-+
-+		pl->hw.dev = priv->device_id;
-+		pl->hw.port = port;
-+
-+		pdev->sfp_bus = bus;
-+		sfp_bus_add_upstream(bus, pdev, &sfp_upstream_ops);
-+		sfp_bus_put(bus);
-+	}
-+
- 	return 0;
- }
- 
-@@ -59,173 +432,49 @@ sfp_phy_remove(struct phy_device *pdev)
- }
- 
- static int
--sfp_phy_config_aneg(struct phy_device *pdev)
-+sfp_phy_config_aneg(struct phy_device *upstream)
- {
-+	struct sfp_priv *pl = get_sfp_priv(upstream);
- 
--	return 0;
-+	if (!pl->module_present)
-+		return -ENODEV;
-+
-+	/* TODO: support pause bits */
-+	if (pl->phydev) {
-+		linkmode_and(pl->phydev->advertising, upstream->advertising, pl->phydev->supported);
-+		return phy_start_aneg(pl->phydev);
-+	}
-+
-+	linkmode_and(upstream->advertising, upstream->advertising, pl->sfp_support);
-+
-+	return sfp_module_config_optical(pl, upstream->advertising);
- }
- 
- static int
- sfp_phy_aneg_done(struct phy_device *pdev)
- {
--
- 	return SFP_ANEG_DONE;
  }
  
 -sw_error_t
 -sfp_port_status_get_from_uniphy(a_uint32_t dev_id, a_uint32_t port_id,
 -	struct port_phy_status *phy_status)
-+static int sfp_read_status(struct phy_device *phydev)
++static void sfp_module_link_down(void *upstream)
  {
 -	phy_info_t *phy_info = NULL;
 -	union uniphy_channel0_input_output_6_u uniphy_channel0_input_output_6 = {0};
@@ -464,12 +325,13 @@
 -	a_bool_t rx_los_status = A_TRUE;
 -	a_uint32_t uniphy_index = 0, link_status = 0;
 -	sw_error_t rv = SW_OK;
-+	struct sfp_priv *pl = get_sfp_priv(phydev);
++	struct sfp_priv *pl = get_sfp_priv(upstream);
  
 -	phy_status->link_status = PORT_LINK_DOWN;
 -	phy_status->speed = FAL_SPEED_BUTT;
 -	phy_status->duplex = FAL_DUPLEX_BUTT;
--
++	pl->link_config.link = 0;
+ 
 -	uniphy_index = hsl_port_to_uniphy(dev_id, port_id);
 -	if(uniphy_index == SSDK_MAX_UNIPHY_INSTANCE)
 -		return SW_FAIL;
@@ -538,30 +400,409 @@
 -		{
 -			phy_status->duplex = FAL_HALF_DUPLEX;
 -		}
--	}
++	pr_debug("%s\n", __func__);
++}
++
++static void sfp_module_link_up(void *upstream)
++{
++	struct sfp_priv *pl = get_sfp_priv(upstream);
++
++	if (!pl->phydev) {
++		pl->link_config.link = 1;
++		pl->link_config.speed = sfp_iface_to_speed(pl->link_config.interface);
++		pl->link_config.duplex = 1;
+ 	}
 -	SSDK_DEBUG("phy_status->link_status:%d, phy_status->speed:%d, "
 -	"phy_status->duplex:%d\n", phy_status->link_status, phy_status->speed,
 -	phy_status->duplex);
-+	phydev->link = pl->link_config.link;
-+	phydev->speed = pl->link_config.speed;
-+	phydev->duplex = pl->link_config.duplex;
  
 -	return SW_OK;
--}
++	pr_debug("%s\n", __func__);
+ }
+ 
+-static int sfp_phy_read_abilities(struct phy_device *pdev)
++static int is_empty_linkmode(const unsigned long *linkmode)
+ {
+-	int features[] = {
+-		ETHTOOL_LINK_MODE_TP_BIT,
+-		ETHTOOL_LINK_MODE_100baseT_Full_BIT,
+-		ETHTOOL_LINK_MODE_1000baseT_Full_BIT,
+-		ETHTOOL_LINK_MODE_10000baseT_Full_BIT,
+-		ETHTOOL_LINK_MODE_2500baseT_Full_BIT,
+-		ETHTOOL_LINK_MODE_5000baseT_Full_BIT,
+-		ETHTOOL_LINK_MODE_Pause_BIT,
+-		ETHTOOL_LINK_MODE_Asym_Pause_BIT,
+-		ETHTOOL_LINK_MODE_Autoneg_BIT,
+-	};
+-	pdev->port = PORT_TP;
+-	linkmode_set_bit_array(features,
+-		ARRAY_SIZE(features),
+-		pdev->supported);
+-	linkmode_copy(pdev->advertising, pdev->supported);
++	__ETHTOOL_DECLARE_LINK_MODE_MASK(tmp) = { 0, };
+ 
+-	return 0;
++	phylink_set_port_modes(tmp);
++	phylink_set(tmp, Autoneg);
++	phylink_set(tmp, Pause);
++	phylink_set(tmp, Asym_Pause);
++
++	return linkmode_subset(linkmode, tmp);
+ }
+ 
+-static void
+-sfp_phy_parse_port(struct phy_device *pdev, const struct sfp_eeprom_id *sfp_id)
++static int validate(unsigned long *supported, const unsigned long *interfaces, struct phylink_link_state *state)
+ {
+-	a_uint8_t connector_type;
+-	a_bool_t is_fibre = A_FALSE;
+-	a_bool_t is_copper = A_FALSE;
 -
+-	connector_type = sfp_id->base.connector;
+-
+-	/* Determine if connector is fibre type */
+-	if (connector_type == SFF8024_CONNECTOR_SC ||
+-	    connector_type == SFF8024_CONNECTOR_FIBERJACK ||
+-	    connector_type == SFF8024_CONNECTOR_LC ||
+-	    connector_type == SFF8024_CONNECTOR_MT_RJ ||
+-	    connector_type == SFF8024_CONNECTOR_MU ||
+-	    connector_type == SFF8024_CONNECTOR_OPTICAL_PIGTAIL ||
+-	    connector_type == SFF8024_CONNECTOR_MPO_1X12 ||
+-	    connector_type == SFF8024_CONNECTOR_MPO_2X16) {
+-		is_fibre = A_TRUE;
++	__ETHTOOL_DECLARE_LINK_MODE_MASK(all_adv) = { 0, };
++	__ETHTOOL_DECLARE_LINK_MODE_MASK(all_s) = { 0, };
++	__ETHTOOL_DECLARE_LINK_MODE_MASK(s);
++	struct phylink_link_state t;
++	int intf;
++
++	for (intf = 0; intf < PHY_INTERFACE_MODE_MAX; intf++) {
++		if (test_bit(intf, interfaces)) {
++			linkmode_copy(s, supported);
++
++			t = *state;
++			t.interface = intf;
++
++			phylink_validate_mask_caps(s, &t, mac_capabilities);
++			if (!is_empty_linkmode(s)) {
++				linkmode_or(all_s, all_s, s);
++				linkmode_or(all_adv, all_adv, t.advertising);
++			}
++		}
+ 	}
+ 
+-	/* Determine if connector is copper type */
+-	if (connector_type == SFF8024_CONNECTOR_RJ45) {
+-		is_copper = A_TRUE;
++	linkmode_copy(supported, all_s);
++	linkmode_copy(state->advertising, all_adv);
++
++	return is_empty_linkmode(supported) ? -EINVAL : 0;
++}
++
++static void sfp_set_config(struct phy_device *phydev, unsigned long *supported, struct phylink_link_state *state)
++{
++	struct sfp_priv *pl = get_sfp_priv(phydev);
++//	bool changed = false;
++
++	if (!linkmode_equal(pl->supported, supported)) {
++		linkmode_copy(pl->supported, supported);
++//		changed = true;
+ 	}
+ 
+-	/* Handle unspecified connector with 1000BASE-T support */
+-	if (connector_type == SFF8024_CONNECTOR_UNSPEC && sfp_id->base.e1000_base_t) {
+-		is_copper = A_TRUE;
++	if (!linkmode_equal(pl->link_config.advertising, state->advertising)) {
++		linkmode_copy(pl->link_config.advertising, state->advertising);
++//		changed = true;
+ 	}
+ 
+-	/* Configure PHY device based on connector type */
+-	if (is_fibre) {
+-		phylink_set(pdev->supported, FIBRE);
+-		pdev->port = PORT_FIBRE;
+-	} else if (is_copper || connector_type == SFF8024_CONNECTOR_COPPER_PIGTAIL) {
+-		phylink_set(pdev->supported, TP);
+-		pdev->port = PORT_TP;
+-	} else {
+-		/* Default to TP for other/unknown connector types */
+-		phylink_set(pdev->supported, TP);
+-		pdev->port = PORT_TP;
++	if (pl->link_config.interface != state->interface) {
++		pl->link_config.interface = state->interface;
++//		changed = true;
++		pr_info("%s: switched to %s link mode\n", sfp_priv_netdev_name(pl), phy_modes(state->interface));
+ 	}
++
++//	if (changed)
++//		sfp_mac_config(phydev);
+ }
+ 
+-static void
+-sfp_phy_parse_to_support(struct phy_device *pdev, const struct sfp_eeprom_id *id)
++static void sfp_phy_link_change(struct phy_device *phydev, bool up)
+ {
+-	__ETHTOOL_DECLARE_LINK_MODE_MASK(supported_modes) = { 0, };
+-	a_uint32_t rate_lower_bound = 0, rate_upper_bound = 0, rate_nominal = 0;
+-	a_uint8_t nominal_br, ext_cc;
+-	a_bool_t has_passive_cable, has_active_cable;
+-	a_bool_t rate_valid = A_FALSE;
+-
+-	sfp_phy_parse_port(pdev, id);
+-
+-	nominal_br = id->base.br_nominal;
+-
+-	/* Calculate bitrate boundaries */
+-	if (nominal_br != 0) {
+-		if (nominal_br != 255) {
+-			rate_nominal = nominal_br * 100;
+-			rate_lower_bound = rate_nominal - nominal_br * id->ext.br_min;
+-			rate_upper_bound = rate_nominal + nominal_br * id->ext.br_max;
+-			rate_valid = A_TRUE;
+-		} else {
+-			if (id->ext.br_max != 0) {
+-				rate_nominal = 250 * id->ext.br_max;
+-				rate_upper_bound = rate_nominal + rate_nominal * id->ext.br_min / 100;
+-				rate_lower_bound = rate_nominal - rate_nominal * id->ext.br_min / 100;
+-				rate_valid = A_TRUE;
+-			}
+-		}
+-		if (rate_lower_bound == rate_upper_bound && id->base.sfp_ct_passive) {
+-			rate_lower_bound = 0;
+-		}
++	struct sfp_priv *pl = (void *)phydev->phylink;
++
++	pl->link_config.link = up;
++	pl->link_config.speed = phydev->speed;
++	pl->link_config.duplex = phydev->duplex;
++
++	if (pl->link_config.interface != phydev->interface) {
++		pl->link_config.interface = phydev->interface;
++		pr_info("%s: switched to %s link mode\n", sfp_priv_netdev_name(pl), phy_modes(phydev->interface));
+ 	}
++}
+ 
+-	has_passive_cable = id->base.sfp_ct_passive ? A_TRUE : A_FALSE;
+-	has_active_cable = id->base.sfp_ct_active ? A_TRUE : A_FALSE;
++static int sfp_module_connect_phy(void *upstream, struct phy_device *phy)
++{
++	struct phy_device *phydev = upstream;
++	__ETHTOOL_DECLARE_LINK_MODE_MASK(support1);
++	__ETHTOOL_DECLARE_LINK_MODE_MASK(support);
++	struct phylink_link_state config;
++	struct sfp_priv *pl = get_sfp_priv(phydev);
++	int err;
+ 
+-	/* Process 10G Ethernet compliance codes */
+-	if (id->base.e10g_base_sr) phylink_set(supported_modes, 10000baseSR_Full);
+-	if (id->base.e10g_base_lr) phylink_set(supported_modes, 10000baseLR_Full);
+-	if (id->base.e10g_base_lrm) phylink_set(supported_modes, 10000baseLRM_Full);
+-	if (id->base.e10g_base_er) phylink_set(supported_modes, 10000baseER_Full);
++	for (int i = 0; i < ARRAY_SIZE(sfp_interface_preference); i++)
++		__set_bit(sfp_interface_preference[i], phy->host_interfaces);
+ 
+-	/* Process 1G Ethernet compliance codes */
+-	if (id->base.e1000_base_sx || id->base.e1000_base_lx || id->base.e1000_base_cx) {
+-		phylink_set(supported_modes, 1000baseX_Full);
+-	}
+-	if (id->base.e1000_base_t) {
+-		phylink_set(supported_modes, 1000baseT_Half);
+-		phylink_set(supported_modes, 1000baseT_Full);
+-	}
+-	if ((id->base.e_base_px || id->base.e_base_bx10) &&
+-	    rate_lower_bound <= 1300 && rate_upper_bound >= 1200) {
+-		phylink_set(supported_modes, 1000baseX_Full);
+-	}
++	linkmode_copy(support, phy->supported);
+ 
+-	/* Process 100M Ethernet compliance codes */
+-	if (id->base.e100_base_fx || id->base.e100_base_lx) {
+-		phylink_set(supported_modes, 100baseFX_Full);
+-	}
+-	if ((id->base.e_base_px || id->base.e_base_bx10) && rate_nominal == 100) {
+-		phylink_set(supported_modes, 100baseFX_Full);
+-	}
++	memset(&config, 0, sizeof(config));
++	linkmode_copy(config.advertising, phy->advertising);
++	config.interface = PHY_INTERFACE_MODE_NA;
++	config.speed = SPEED_UNKNOWN;
++	config.duplex = DUPLEX_UNKNOWN;
++	config.pause = MLO_PAUSE_AN;
+ 
+-	/* Process cable types with bitrate analysis */
+-	if ((has_passive_cable || has_active_cable) && rate_valid) {
+-		if (rate_lower_bound <= 12000 && rate_upper_bound >= 10300) {
+-			phylink_set(supported_modes, 10000baseCR_Full);
+-		}
+-		if (rate_lower_bound <= 3200 && rate_upper_bound >= 3100) {
+-			phylink_set(supported_modes, 2500baseX_Full);
+-		}
+-		if (rate_lower_bound <= 1300 && rate_upper_bound >= 1200) {
+-			phylink_set(supported_modes, 1000baseX_Full);
+-		}
++	if (validate(support, phy->host_interfaces, &config)) {
++		pr_err("%s: validation with support %*pb failed\n", sfp_priv_netdev_name(pl), __ETHTOOL_LINK_MODE_MASK_NBITS, support);
++		return -EMEDIUMTYPE;
+ 	}
+ 
+-	/* Process passive cable specific attributes */
+-	if (has_passive_cable && id->base.passive.sff8431_app_e) {
+-		phylink_set(supported_modes, 10000baseCR_Full);
++	config.interface = sfp_select_interface(phydev->sfp_bus, config.advertising);
++	if (config.interface == PHY_INTERFACE_MODE_NA) {
++		pr_err("%s: selection of interface failed, advertisement %*pb\n", sfp_priv_netdev_name(pl), __ETHTOOL_LINK_MODE_MASK_NBITS, config.advertising);
++		return -EINVAL;
+ 	}
+ 
+-	/* Process active cable specific attributes */
+-	if (has_active_cable) {
+-		if (id->base.active.sff8431_app_e || id->base.active.sff8431_lim) {
+-			phylink_set(supported_modes, 10000baseCR_Full);
+-		}
++	linkmode_copy(support1, support);
++	phylink_validate_mask_caps(support1, &config, mac_capabilities);
++	if (is_empty_linkmode(support1)) {
++		pr_err("%s: validation of %s with support %*pb failed\n", sfp_priv_netdev_name(pl), phy_modes(config.interface), __ETHTOOL_LINK_MODE_MASK_NBITS, support);
++		return -EINVAL;
+ 	}
+ 
+-	/* Process extended compliance code */
+-	ext_cc = id->base.extended_cc;
+-	if (ext_cc == SFF8024_ECC_100G_25GAUI_C2M_AOC) {
+-		if (rate_lower_bound <= 28000 && rate_upper_bound >= 25000) {
+-			phylink_set(supported_modes, 25000baseSR_Full);
+-		}
+-	} else if (ext_cc == SFF8024_ECC_100GBASE_SR4_25GBASE_SR) {
+-		phylink_set(supported_modes, 100000baseSR4_Full);
+-		phylink_set(supported_modes, 25000baseSR_Full);
+-	} else if (ext_cc == SFF8024_ECC_100GBASE_LR4_25GBASE_LR ||
+-		ext_cc == SFF8024_ECC_100GBASE_ER4_25GBASE_ER) {
+-		phylink_set(supported_modes, 100000baseLR4_ER4_Full);
+-	} else if (ext_cc == SFF8024_ECC_100GBASE_LR4_25GBASE_LR ||
+-		ext_cc == SFF8024_ECC_100GBASE_ER4_25GBASE_ER) {
+-		phylink_set(supported_modes, 100000baseLR4_ER4_Full);
+-	} else if (ext_cc == SFF8024_ECC_100GBASE_CR4) {
+-		phylink_set(supported_modes, 100000baseCR4_Full);
+-		phylink_set(supported_modes, 25000baseCR_Full);
+-	} else if (ext_cc == SFF8024_ECC_25GBASE_CR_S ||
+-		ext_cc == SFF8024_ECC_25GBASE_CR_N) {
+-		phylink_set(supported_modes, 25000baseCR_Full);
+-	} else if (ext_cc == SFF8024_ECC_10GBASE_T_SFI ||
+-		ext_cc == SFF8024_ECC_10GBASE_T_SR) {
+-		phylink_set(supported_modes, 10000baseT_Full);
+-	} else if (ext_cc == SFF8024_ECC_5GBASE_T) {
+-		phylink_set(supported_modes, 5000baseT_Full);
+-	} else if (ext_cc == SFF8024_ECC_2_5GBASE_T) {
+-		phylink_set(supported_modes, 2500baseT_Full);
+-	}
++	sfp_set_config(phydev, support, &config);
+ 
+-	/* Process Fibre Channel speeds */
+-	if (id->base.fc_speed_100 || id->base.fc_speed_200 || id->base.fc_speed_400) {
+-		if (nominal_br >= 31) phylink_set(supported_modes, 2500baseX_Full);
+-		if (nominal_br >= 12) phylink_set(supported_modes, 1000baseX_Full);
+-	}
++	/* phylink_attach_phy */
++	phy->interface = config.interface;
++	phy->phylink = (void *)pl;
++	phy->phy_link_change = sfp_phy_link_change;
+ 
+-	/* Fallback bitrate-based mode detection */
+-	if (bitmap_empty(supported_modes, __ETHTOOL_LINK_MODE_MASK_NBITS) && rate_nominal != 0) {
+-		if (rate_lower_bound <= 1300 && rate_upper_bound >= 1200) {
+-			phylink_set(supported_modes, 1000baseX_Full);
+-		}
+-		if (rate_lower_bound <= 3200 && rate_upper_bound >= 2500) {
+-			phylink_set(supported_modes, 2500baseX_Full);
+-		}
+-	}
++	err = phy_init_hw(phy);
++	if (err < 0)
++		return err;
++
++	phy_resume(phy);
++
++	/* phylink_bringup_phy */
++	pl->phydev = phy;
+ 
+-	/* Add standard link capabilities */
+-	phylink_set(supported_modes, Autoneg);
+-	phylink_set(supported_modes, Pause);
+-	phylink_set(supported_modes, Asym_Pause);
++	linkmode_copy(phydev->supported, phy->supported);
++	linkmode_copy(phydev->advertising, phy->advertising);
+ 
+-	/* Update PHY device capabilities */
+-	linkmode_or(pdev->supported, pdev->supported, supported_modes);
+-	linkmode_copy(pdev->advertising, pdev->supported);
++	return 0;
+ }
+ 
 -static int
+-sfp_link_mode_adjust(struct phy_device *pdev)
++static void sfp_module_disconnect_phy(void *upstream)
+ {
+-	struct sfp_eeprom_id sfp_id;
+-	int ret;
++	struct sfp_priv *pl = get_sfp_priv(upstream);
++	struct phy_device *phy = pl->phydev;
+ 
+-	linkmode_zero(pdev->supported);
+-	linkmode_zero(pdev->advertising);
+-	/* Read base EEPROM data (0x00-0x5F) */
+-	ret = sfp_eeprom_i2c_read(pdev, 0x50, 0, &sfp_id.base, sizeof(sfp_id.base));
+-	if (ret < 0 || ret != sizeof(sfp_id.base))
+-		goto default_setting;
+-
+-	/* Read extended EEPROM data (0x60-0x7F) */
+-	ret = sfp_eeprom_i2c_read(pdev, 0x50, sizeof(sfp_id.base), &sfp_id.ext, sizeof(sfp_id.ext));
+-	if (ret < 0 || ret != sizeof(sfp_id.ext))
+-		goto default_setting;
+-
+-	sfp_phy_parse_to_support(pdev, &sfp_id);
+-	/* Apply the parsed capabilities to the PHY device */
+-	if (!linkmode_empty(pdev->supported))
+-		return 0;
+-	default_setting:
+-	/* apply the default setting */
+-	sfp_phy_read_abilities(pdev);
++	pl->phydev = NULL;
+ 
+-	return 0;
++	phy_suspend(phy);
++	phy->phylink = NULL;
++
++	pr_debug("%s\n", __func__);
+ }
+ 
++static const struct sfp_upstream_ops sfp_upstream_ops = {
++	.attach = phy_sfp_attach,
++	.detach = phy_sfp_detach,
++	.module_insert = sfp_module_insert,
++	.module_remove = sfp_module_remove,
++	.module_start = sfp_module_start,
++	.module_stop = sfp_module_stop,
++	.link_down = sfp_module_link_down,
++	.link_up = sfp_module_link_up,
++	.connect_phy = sfp_module_connect_phy,
++	.disconnect_phy = sfp_module_disconnect_phy,
++};
++
+ static int
 -sfp_read_status(struct phy_device *pdev)
--{
--	fal_port_t port;
--	struct qca_phy_priv *priv = pdev->priv;
++sfp_phy_probe(struct phy_device *pdev)
+ {
+ 	fal_port_t port;
+ 	struct qca_phy_priv *priv = pdev->priv;
 -#ifdef MP
 -	a_uint32_t port_mode = 0, uniphy_index = 0, uniphy_mode = 0;
 -	adpt_api_t *p_api = NULL;
 -	struct port_phy_status phy_status = {0};
 -	phy_info_t *phy_info = NULL;
 -#endif
--
--	port = qca_ssdk_phydev_to_port(priv->device_id, pdev);
+ 
+ 	port = qca_ssdk_phydev_to_port(priv->device_id, pdev);
 -	if(port == 0)
 -		return -ENXIO;
 -#ifdef MP
@@ -588,77 +829,119 @@
 -	pdev->speed = phy_status.speed;
 -	pdev->duplex = phy_status.duplex;
 -#else
--	pdev->link = priv->port_old_link[port - 1];
+-	pdev->link = priv->ports[port].port_old_link;
 -	if(pdev->link == PORT_LINK_UP)
 -	{
--		pdev->speed = priv->port_old_speed[port - 1];
--		pdev->duplex = priv->port_old_duplex[port - 1];
--	}
+-		pdev->speed = priv->ports[port].port_old_speed;
+-		pdev->duplex = priv->ports[port].port_old_duplex;
++	if (A_TRUE == hsl_port_feature_get(priv->device_id, port, PHY_F_SFP_SGMII)) {
++		pdev->autoneg = AUTONEG_ENABLE;
++	} else {
++		pdev->autoneg = AUTONEG_DISABLE;
+ 	}
 -	else
 -	{
 -		pdev->speed = FAL_SPEED_BUTT;
 -		pdev->duplex = FAL_DUPLEX_BUTT;
--	}
++
++	if (1) {
++		struct sfp_bus *bus = sfp_bus_find_fwnode(&priv->port_node[port]->fwnode);
++		struct sfp_priv *pl = get_sfp_priv(pdev);
++
++		pl->upstream_phydev = pdev;
++
++		pl->hw.dev = priv->device_id;
++		pl->hw.port = port;
++
++		pdev->sfp_bus = bus;
++		sfp_bus_add_upstream(bus, pdev, &sfp_upstream_ops);
++		sfp_bus_put(bus);
+ 	}
 -#endif
+-	sfp_link_mode_adjust(pdev);
+ 
  	return 0;
  }
  
--static int sfp_phy_read_abilities(struct phy_device *pdev)
-+static int sfp_phy_read_abilities(struct phy_device *phydev)
- {
-+	struct sfp_priv *pl = get_sfp_priv(phydev);
- 	int features[] = {
- 		ETHTOOL_LINK_MODE_FIBRE_BIT,
- 		ETHTOOL_LINK_MODE_100baseT_Full_BIT,
- 		ETHTOOL_LINK_MODE_1000baseT_Full_BIT,
--#ifndef MP
- 		ETHTOOL_LINK_MODE_10000baseT_Full_BIT,
--#endif
- 		ETHTOOL_LINK_MODE_2500baseT_Full_BIT,
- 		ETHTOOL_LINK_MODE_5000baseT_Full_BIT,
- 		ETHTOOL_LINK_MODE_Pause_BIT,
-@@ -233,48 +482,12 @@ static int sfp_phy_read_abilities(struct
- 		ETHTOOL_LINK_MODE_Autoneg_BIT,
- 	};
- 
--	linkmode_set_bit_array(features,
--		ARRAY_SIZE(features),
--		pdev->supported);
--
--	return 0;
--}
--
 -static a_uint16_t
 -_sfp_phy_i2c_read(a_uint32_t dev_id, a_uint32_t port_id, a_uint32_t i2c_slaver,
 -	a_uint32_t reg_addr)
--{
++static void
++sfp_phy_remove(struct phy_device *pdev)
++{
++	return;
++}
++
++static int
++sfp_phy_config_aneg(struct phy_device *upstream)
+ {
 -	sw_error_t rv = SW_OK;
 -	a_uint8_t rx[2] = { 0 };
 -	a_uint16_t reg_data = 0;
--
++	struct sfp_priv *pl = get_sfp_priv(upstream);
+ 
 -	rv = qca_i2c_data_get(dev_id, i2c_slaver, reg_addr & 0xff, rx, sizeof(rx));
--
++	if (!pl->module_present)
++		return -ENODEV;
+ 
 -	if (rv == SW_OK) {
 -		reg_data = (rx[0] << 8) | rx[1];
 -	} else {
 -		reg_data = 0xffff;
--	}
--
++	/* TODO: support pause bits */
++	if (pl->phydev) {
++		linkmode_and(pl->phydev->advertising, upstream->advertising, pl->phydev->supported);
++		return phy_start_aneg(pl->phydev);
+ 	}
+ 
 -	return reg_data;
--}
--
++	linkmode_and(upstream->advertising, upstream->advertising, pl->sfp_support);
++
++	return sfp_module_config_optical(pl, upstream->advertising);
+ }
+ 
 -static sw_error_t
 -sfp_phy_i2c_read(a_uint32_t dev_id, a_uint32_t port_id, a_uint32_t i2c_slaver,
 -	a_uint32_t reg_addr, a_uint16_t *reg_data)
--{
++static int
++sfp_phy_aneg_done(struct phy_device *pdev)
+ {
 -	struct mii_bus *miibus;
--
+ 
 -	miibus = ssdk_port_miibus_get(dev_id, port_id);
 -	SW_RTN_ON_NULL(miibus);
--
++	return SFP_ANEG_DONE;
++}
++
++static int sfp_read_status(struct phy_device *phydev)
++{
++	struct sfp_priv *pl = get_sfp_priv(phydev);
++
++	phydev->link = pl->link_config.link;
++	phydev->speed = pl->link_config.speed;
++	phydev->duplex = pl->link_config.duplex;
+ 
 -	if(!strncmp(miibus->name, SFP_I2C_BUS, strlen(miibus->name)))
 -		*reg_data  = miibus->read(miibus, TO_MDIO_I2C_ADDR(i2c_slaver),
 -			reg_addr);
++	return 0;
++}
++
++static int sfp_phy_read_abilities(struct phy_device *phydev)
++{
++	struct sfp_priv *pl = get_sfp_priv(phydev);
++	int features[] = {
++		ETHTOOL_LINK_MODE_TP_BIT,
++		ETHTOOL_LINK_MODE_100baseT_Full_BIT,
++		ETHTOOL_LINK_MODE_1000baseT_Full_BIT,
++		ETHTOOL_LINK_MODE_10000baseT_Full_BIT,
++		ETHTOOL_LINK_MODE_2500baseT_Full_BIT,
++		ETHTOOL_LINK_MODE_5000baseT_Full_BIT,
++		ETHTOOL_LINK_MODE_Pause_BIT,
++		ETHTOOL_LINK_MODE_Asym_Pause_BIT,
++		ETHTOOL_LINK_MODE_Autoneg_BIT,
++	};
++
 +	if (pl->module_present)
 +		linkmode_copy(phydev->supported, pl->sfp_support);
  	else
@@ -670,138 +953,16 @@
  }
  
  static struct phy_driver sfp_phy_driver = {
-@@ -296,33 +509,18 @@ int sfp_phy_device_setup(a_uint32_t dev_
- 	struct phy_device *phydev;
- 	a_uint32_t addr = 0;
- 	struct mii_bus *bus;
--	a_bool_t is_c45;
--	struct device_driver *dev_drv;
--	struct phy_driver *nss_phy_drv;
+@@ -607,8 +496,6 @@ static struct phy_driver sfp_phy_driver = {
+ 	.aneg_done	= sfp_phy_aneg_done,
+ 	.read_status	= sfp_read_status,
+ 	.get_features	= sfp_phy_read_abilities,
+-	.module_info	= sfp_module_info,
+-	.module_eeprom	= sfp_module_eeprom,
+ 	.mdiodrv.driver	= { .owner = THIS_MODULE },
+ };
  
- 	if (A_TRUE == hsl_port_phy_combo_capability_get(dev_id, port))
- 	{
- 		return 0;
- 	}
- 	/*create phy device*/
--#if defined(IN_PHY_I2C_MODE)
--	if (hsl_port_phy_access_type_get(dev_id, port) == PHY_I2C_ACCESS) {
--		addr = qca_ssdk_port_to_phy_mdio_fake_addr(dev_id, port);
--	} else
--#endif
--	{
--		addr = qca_ssdk_port_to_phy_addr(dev_id, port);
--	}
-+	addr = qca_ssdk_port_to_phy_addr(dev_id, port);
- 	bus = ssdk_phy_miibus_get(dev_id, addr);
- 	if(!bus)
- 		return SW_NOT_FOUND;
- 	addr = TO_PHY_ADDR(addr);
--	if (phy_id != SFP_PHY) {
--		is_c45 = hsl_port_feature_get(dev_id, port, PHY_F_CLAUSE45);
--		phydev = get_phy_device(bus, addr, is_c45);
--	} else {
--		phydev = phy_device_create(bus, addr, phy_id, false, NULL);
--	}
-+	phydev = phy_device_create(bus, addr, phy_id, false, NULL);
- 	if (IS_ERR(phydev) || phydev == NULL) {
- 		SSDK_ERROR("Failed to create phy device!\n");
- 		return SW_NOT_SUPPORTED;
-@@ -330,24 +528,7 @@ int sfp_phy_device_setup(a_uint32_t dev_
- 	phydev->priv = priv;
- 	/*register phy device*/
- 	phy_device_register(phydev);
--	if (phy_id != SFP_PHY) {
--		/* for QCOM PHY module such as laguna, there is no phy device when */
--		/* qca-nss-phy is registered, so nss ext ops is not hooked to phy */
--		/* driver data, here when phy device is registered, the related phy driver */
--		/* is probed based on the phy device, so need to probe nss phy driver manually */
--		/* to hook nss ext ops */
--		dev_drv = driver_find("nss phy driver", &mdio_bus_type);
--		if (dev_drv) {
--			nss_phy_drv = to_phy_driver(dev_drv);
--			nss_phy_drv->probe(phydev);
--		}
--	}
--#if defined(IN_PHY_I2C_MODE)
--	if (hsl_port_phy_access_type_get(dev_id, port) == PHY_I2C_ACCESS) {
--		if(phydev->drv)
--			phy_driver_unregister(phydev->drv);
--	}
--#endif
-+
- 	return 0;
- }
- 
-@@ -365,14 +546,7 @@ void sfp_phy_device_remove(a_uint32_t de
- 	bus = ssdk_port_miibus_get(dev_id, port);
- 	if(!bus)
- 		return;
--#if defined(IN_PHY_I2C_MODE)
--	if (hsl_port_phy_access_type_get(dev_id, port) == PHY_I2C_ACCESS) {
--		addr = qca_ssdk_port_to_phy_mdio_fake_addr(dev_id, port);
--	} else
--#endif
--	{
--		addr = TO_PHY_ADDR(qca_ssdk_port_to_phy_addr(dev_id, port));
--	}
-+	addr = TO_PHY_ADDR(qca_ssdk_port_to_phy_addr(dev_id, port));
- 
- 	if (addr < PHY_MAX_ADDR)
- 	if (bus->mdio_map[addr])
-@@ -401,39 +575,6 @@ void sfp_phy_driver_unregister(void)
- 	}
- }
- 
--static a_uint32_t
--sfp_phy_id_get(a_uint32_t dev_id, a_uint32_t port_id)
--{
--	a_uint16_t org_id, rev_id, reg_data;
--	a_uint32_t phy_id;
--	struct mii_bus *mdio_i2c = ssdk_port_miibus_get(dev_id, port_id);
--
--	if (!mdio_i2c)
--		return INVALID_PHY_ID;
--
--	/* if e2prom speed value is valid, then the module is SFP. */
--	/* if the value is 0xffff, may be qcom phy module or no module */
--	/* in SFP cage, need to check PHY id */
--	reg_data = mdio_i2c->read(mdio_i2c, TO_MDIO_I2C_ADDR(SFP_E2PROM_ADDR),
--		SFP_SPEED_ADDR);
--	SSDK_INFO("e2prom speed value:0x%x\n", reg_data);
--	if (reg_data != 0xffff)
--		return INVALID_PHY_ID;
--
--	org_id = mdio_i2c->read_c45(mdio_i2c, FAL_SFP_PHY_ADDR,
--		MDIO_MMD_AN, MDIO_DEVID1);
--	rev_id = mdio_i2c->read_c45(mdio_i2c, FAL_SFP_PHY_ADDR,
--		MDIO_MMD_AN, MDIO_DEVID2);
--	phy_id = ((org_id << 16) | rev_id);
--	if (phy_id != INVALID_PHY_ID && phy_id != 0) {
--		hsl_port_feature_clear(dev_id, port_id, PHY_F_SFP);
--		hsl_port_feature_set(dev_id, port_id, PHY_F_CLAUSE45);
--		return phy_id;
--	}
--
--	return INVALID_PHY_ID;
--}
--
- int sfp_phy_init(a_uint32_t dev_id, a_uint32_t port_id, a_uint32_t bus_index)
- {
- 	a_uint32_t phy_id;
-@@ -442,12 +583,6 @@ int sfp_phy_init(a_uint32_t dev_id, a_ui
- 	SSDK_INFO("qca probe sfp phy driver succeeded on port%d\n",port_id);
- 
- 	phy_id = SFP_PHY;
--	if (bus_index != SSDK_MII_DEFAULT_BUS_ID) {
--		hsl_phy_address_init(dev_id, port_id,
--			TO_PHY_ADDR_E(FAL_SFP_PHY_ADDR, bus_index));
--		if(sfp_phy_id_get(dev_id, port_id) == QCA8111_PHY)
--			phy_id = QCA8111_PHY;
--	}
- 
- 	SSDK_INFO("SFP phy id is 0x%x\n", phy_id);
- 	sfp_phy_device_setup(dev_id, port_id, phy_id, priv);
-@@ -480,161 +615,24 @@ void sfp_phy_exit(a_uint32_t dev_id)
+@@ -742,161 +629,23 @@ void sfp_phy_exit(a_uint32_t dev_id)
  	}
  }
  
@@ -849,7 +1010,7 @@
 -	struct qca_phy_priv *priv = ssdk_phy_priv_data_get(dev_id);
 -
 -	/*if sfp_mode_present_pin is available, then need to check it*/
--	if(priv && !qca_ssdk_gpio_is_invalid(dev_id, priv->sfp_mod_present_pin[port_id]))
+-	if(priv && !qca_ssdk_gpio_is_invalid(dev_id, priv->ports[port_id].sfp_mod_present_pin))
 -	{
 -		rv = sfp_phy_mod_present_status_get(dev_id, port_id,
 -			&mod_present_status);
@@ -919,17 +1080,13 @@
 -		if (sfp_phy_usxgmii_check(dev_id, port_id) == A_TRUE) {
 -			*interface_mode_status = PORT_USXGMII;
 -		}
-+	pl = get_sfp_priv(phydev);
-+	if (!pl->upstream_phydev) {
-+		pr_err("sfp not probed yet\n");
-+		return SW_OK;
- 	}
+-	}
 -	else if(sfp_speed >= SFP_SPEED_2500M &&
 -		sfp_speed < SFP_SPEED_5000M)
 -	{
 -		struct port_phy_status sfp_status= {0};
 -		adpt_api_t *p_api;
- 
+-
 -		SW_RTN_ON_NULL(p_api = adpt_api_ptr_get(dev_id));
 -		rv = p_api->adpt_port_phy_status_get(dev_id, port_id, &sfp_status);
 -		SW_RTN_ON_ERROR(rv);
@@ -964,13 +1121,17 @@
 -	else
 -	{
 -		return SW_NOT_SUPPORTED;
--	}
++	pl = get_sfp_priv(phydev);
++	if (!pl->upstream_phydev) {
++		pr_err("sfp not probed yet\n");
++		return SW_OK;
+ 	}
 +	if (pl->link_config.link)
 +		*interface_mode_status = (fal_port_interface_mode_t)pl->link_config.interface;
  
  	return SW_OK;
  }
-@@ -663,207 +661,41 @@ sw_error_t
+@@ -925,207 +674,41 @@ sw_error_t
  sfp_phy_rx_los_status_get(a_uint32_t dev_id, a_uint32_t port_id,
  	a_bool_t *rx_los_status)
  {
@@ -979,7 +1140,7 @@
 -
 -	if(!priv)
 -		return SW_NOT_INITIALIZED;
--	rx_los_pin = priv->sfp_rx_los_pin[port_id];
+-	rx_los_pin = priv->ports[port_id].sfp_rx_los_pin;
 -	if(qca_ssdk_gpio_is_invalid(dev_id, rx_los_pin))
 -	{
 -		return SW_NOT_SUPPORTED;
@@ -1001,7 +1162,7 @@
 -
 -	if(!priv)
 -		return SW_NOT_INITIALIZED;
--	tx_dis_pin = priv->sfp_tx_dis_pin[port_id];
+-	tx_dis_pin = priv->ports[port_id].sfp_tx_dis_pin;
 -	if(qca_ssdk_gpio_is_invalid(dev_id, tx_dis_pin))
 -	{
 -		return SW_NOT_SUPPORTED;
@@ -1032,7 +1193,7 @@
 -
 -	if(!priv)
 -		return SW_NOT_INITIALIZED;
--	tx_dis_pin = priv->sfp_tx_dis_pin[port_id];
+-	tx_dis_pin = priv->ports[port_id].sfp_tx_dis_pin;
 -	if(qca_ssdk_gpio_is_invalid(dev_id, tx_dis_pin))
 -	{
 -		return SW_NOT_SUPPORTED;
@@ -1054,7 +1215,7 @@
 -
 -	if(!priv)
 -		return SW_NOT_INITIALIZED;
--	mod_present_pin = priv->sfp_mod_present_pin[port_id];
+-	mod_present_pin = priv->ports[port_id].sfp_mod_present_pin;
 -	if(qca_ssdk_gpio_is_invalid(dev_id, mod_present_pin))
 -	{
 -		return SW_NOT_SUPPORTED;
@@ -1080,7 +1241,7 @@
 -	struct qca_phy_priv *priv = ssdk_phy_priv_data_get(dev_id);
 -	SW_RTN_ON_NULL(priv);
 -
--	sfp_medium_pin = priv->sfp_medium_pin[port_id];
+-	sfp_medium_pin = priv->ports[port_id].sfp_medium_pin;
 -	if(qca_ssdk_gpio_is_invalid(dev_id, sfp_medium_pin))
 -	{
 -		return SW_NOT_SUPPORTED;
@@ -1197,9 +1358,11 @@
 -	return rv;
 +	return SW_OK;
  }
+diff --git a/src/init/ssdk_dts.c b/src/init/ssdk_dts.c
+index d41ac72..f52a7ff 100644
 --- a/src/init/ssdk_dts.c
 +++ b/src/init/ssdk_dts.c
-@@ -942,6 +942,7 @@ static sw_error_t ssdk_dt_parse_phy_info
+@@ -970,6 +970,7 @@ static sw_error_t ssdk_dt_parse_phy_info(struct device_node *switch_node, a_uint
  			}
  			/*register PHY device and PHY driver for SFP port*/
  #ifdef IN_SFP_PHY

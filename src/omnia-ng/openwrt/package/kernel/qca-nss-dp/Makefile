@@ -3,13 +3,13 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=qca-nss-dp
 PKG_RELEASE:=1
-PKG_VERSION:=1.0.r26
+PKG_VERSION:=1.0.r40
 MAKE_OPTS:=
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/nss-dp.git
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
-PKG_MIRROR_HASH:=81d72db71ec76e999bfceaad53b6be9747411fdc2bb9560638387795bf7d0423
+PKG_SOURCE_VERSION:=d37b0ec2f40613aece5abb632369801f3bbc703a
+PKG_MIRROR_HASH:=557b47014e1631d91cc9d0e11229883686a1d631be065310c60677abc9e40f78
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -40,7 +40,8 @@ endef
 
 EXTRA_CFLAGS+= \
 	-I$(STAGING_DIR)/usr/include/qca-ssdk \
-	-I$(STAGING_DIR)/usr/include/qca-nss-ppe
+	-I$(STAGING_DIR)/usr/include/qca-nss-ppe \
+	-Wno-unused-variable
 
 ifeq ($(CONFIG_TARGET_ipq),y)
 subtarget:=$(SUBTARGET)
@@ -54,10 +55,6 @@ else ifeq ($(CONFIG_LOWMEM_FLASH),y)
 EXTRA_CFLAGS+= -DNSS_DP_MEM_PROFILE_LOW
 else ifeq ($(CONFIG_KERNEL_IPQ_MEM_PROFILE),512)
 EXTRA_CFLAGS+= -DNSS_DP_MEM_PROFILE_MEDIUM
-endif
-
-ifeq ($(CONFIG_TARGET_ipq95xx), y)
-EXTRA_CFLAGS+= -DNSS_DP_POINT_OFFLOAD
 endif
 
 ifneq ($(CONFIG_DEFAULT_kmod-netstandby-eawtp-drv),)
@@ -92,6 +89,7 @@ define KernelPackage/qca-nss-dp/install
 	$(INSTALL_BIN) ./files/edma_dump $(1)/usr/bin/edma_dump
 	$(INSTALL_BIN) ./files/edma_recover.sh $(1)/usr/bin/
 	$(INSTALL_BIN) ./files/edma_hang_inj.sh $(1)/usr/bin/
+	$(INSTALL_BIN) ./files/nss_cfg_$(hal_arch).ini $(1)/etc/config/nss_cfg.ini
 endef
 endif
 

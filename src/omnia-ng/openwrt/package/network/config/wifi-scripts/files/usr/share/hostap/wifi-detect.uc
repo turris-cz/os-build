@@ -1,4 +1,11 @@
 #!/usr/bin/env ucode
+
+/*
+ * This has been copied from https://github.com/openwrt/openwrt which is under GPL-2.0-only license
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: GPL-2.0-only
+ */
+
 'use strict';
 import { readfile, writefile, realpath, glob, basename, unlink, open, rename } from "fs";
 import { is_equal } from "/usr/share/hostap/common.uc";
@@ -73,15 +80,6 @@ function freq_to_channel(freq) {
 	return 0;
 }
 
-function freq_range_match(ranges, freq) {
-	freq *= 1000;
-	for (let range in ranges) {
-		if (freq >= range[0] && freq <= range[1])
-			return true;
-	}
-	return false;
-}
-
 function wiphy_detect() {
 	let phys = nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { split_wiphy_dump: true });
 	if (!phys)
@@ -97,26 +95,10 @@ function wiphy_detect() {
 			antenna_rx: phy.wiphy_antenna_avail_rx,
 			antenna_tx: phy.wiphy_antenna_avail_tx,
 			bands: {},
-			radios: []
 		};
-
-		for (let radio in phy.radios) {
-			// S1G is not supported yet
-			radio.freq_ranges = filter(radio.freq_ranges,
-				(range) => range.end > 2000000
-			);
-
-			if (!length(radio.freq_ranges))
-				continue;
-
-			push(info.radios, {
-				index: radio.index,
-				freq_ranges: map(radio.freq_ranges,
-					(range) => [ range.start, range.end ]
-				),
-				bands: {}
-			});
-		}
+		let multi_radio = {};
+		let start_freq_list = [];
+		let end_freq_list = [];
 
 		let bands = info.bands;
 		for (let band in phy.wiphy_bands) {
@@ -142,6 +124,7 @@ function wiphy_detect() {
 				band_info.vht = true;
 			let he_phy_cap = 0;
 			let eht_phy_cap = 0;
+			let uhr_phy_cap = 0;
 
 			for (let ift in band.iftype_data) {
 				if (!ift.he_cap_phy)
@@ -149,15 +132,24 @@ function wiphy_detect() {
 
 				band_info.he = true;
 				he_phy_cap |= ift.he_cap_phy[0];
-
+				/* TODO: EHT */
 				if (!ift.eht_cap_phy)
 					continue;
 
 				band_info.eht = true;
 				eht_phy_cap |= ift.eht_cap_phy[0];
+
+                                if (!ift.uhr_cap_phy)
+                                        continue;
+
+                                band_info.uhr = true;
+                                uhr_phy_cap |= ift.uhr_cap_phy;
 			}
 
-			if (band_name != "2G" &&
+			if (band_name == "6G" &&
+				(eht_phy_cap & 0x2))
+				band_info.max_width = 320;
+			else if (band_name != "2G" &&
 			    (he_phy_cap & 0x18) || ((band.vht_capa >> 2) & 0x3))
 				band_info.max_width = 160;
 			else if (band_name != "2G" &&
@@ -177,6 +169,8 @@ function wiphy_detect() {
 				push(modes, "HE20");
 			if (band_info.eht)
 				push(modes, "EHT20");
+                        if (band_info.uhr)
+                                push(modes, "UHR20");
 			if (band.ht_capa & 0x2) {
 				push(modes, "HT40");
 				if (band_info.vht)
@@ -184,28 +178,10 @@ function wiphy_detect() {
 			}
 			if (he_phy_cap & 2)
 				push(modes, "HE40");
-
 			if (eht_phy_cap && he_phy_cap & 2)
 				push(modes, "EHT40");
-
-			for (let radio in info.radios) {
-				let freq_match = filter(band.freqs,
-					(freq) => freq_range_match(radio.freq_ranges, freq.freq)
-				);
-				if (!length(freq_match))
-					continue;
-
-				let radio_band = {};
-				radio.bands[band_name] = radio_band;
-
-				freq_match = filter(freq_match,
-					(freq) => !freq.disabled
-				);
-
-				let freq = freq_match[0];
-				if (freq)
-					radio_band.default_channel = freq_to_channel(freq.freq);
-			}
+                        if (uhr_phy_cap && eht_phy_cap && he_phy_cap & 2)
+                                push(modes, "UHR40");
 
 			for (let freq in band.freqs) {
 				if (freq.disabled)
@@ -219,30 +195,61 @@ function wiphy_detect() {
 
 			if (band_name == "2G")
 				continue;
-
 			if (he_phy_cap & 4)
 				push(modes, "HE40");
 			if (eht_phy_cap && he_phy_cap & 4)
 				push(modes, "EHT40");
+                        if (uhr_phy_cap && eht_phy_cap && he_phy_cap & 4)
+                                push(modes, "UHR40");
 			if (band_info.vht)
 				push(modes, "VHT80");
 			if (he_phy_cap & 4)
 				push(modes, "HE80");
 			if (eht_phy_cap && he_phy_cap & 4)
 				push(modes, "EHT80");
+			if (uhr_phy_cap && eht_phy_cap && he_phy_cap & 4)
+				push(modes, "UHR80");
 			if ((band.vht_capa >> 2) & 0x3)
 				push(modes, "VHT160");
 			if (he_phy_cap & 0x18)
 				push(modes, "HE160");
 			if (eht_phy_cap && he_phy_cap & 0x18)
 				push(modes, "EHT160");
-
-			if (eht_phy_cap & 2)
+                        if (uhr_phy_cap && eht_phy_cap && he_phy_cap & 0x18)
+                                push(modes, "UHR160");
+			if (band_name == "6G" && (eht_phy_cap & 0x2))
 				push(modes, "EHT320");
+                        if (band_name == "6G" && (eht_phy_cap & 0x2) && uhr_phy_cap)
+                                push(modes, "UHR320");
+		}
+		if (phy.radios) {
+			let radios = phy.radios;
+			sort(radios, (a, b) => a.freq_ranges[0].start - b.freq_ranges[0].start);
+
+			for (let i=0; i< length(radios) ; i++) {
+				let range = radios[i];
+				let radio_name = "radio" + i;
+				for (let j=0; j < length(range.freq_ranges); j++) {
+					let freq_range = range.freq_ranges[j];
+					let start_freq = (range.freq_ranges[0]["start"] / 1000) + 10;
+					let end_freq = (range.freq_ranges[0]["end"] / 1000) - 10;
+					start_freq_list[i] = start_freq;
+					end_freq_list[i] = end_freq;
+				}
+				multi_radio[radio_name] = {
+					"idx" : range.index,
+					"first_freq" : start_freq_list[i],
+					"last_freq" : end_freq_list[i],
+				};
+
+			}
 		}
 
 		let entry = wiphy_get_entry(name, path);
 		entry.info = info;
+		if (phy.radios) {
+			entry.multi_radio = multi_radio;
+ 		}
 	}
 }
 

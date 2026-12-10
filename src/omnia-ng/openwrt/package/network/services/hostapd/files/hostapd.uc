@@ -1,11 +1,12 @@
 let libubus = require("ubus");
 import { open, readfile } from "fs";
-import { wdev_remove, is_equal, vlist_new, phy_is_fullmac, phy_open, wdev_set_radio_mask } from "common";
+import { wdev_remove, is_equal, vlist_new, phy_is_fullmac, phy_open, wdev_get_radio_mask, wdev_set_radio_mask } from "common";
 
 let ubus = libubus.connect(null, 60);
 
 hostapd.data.config = {};
 hostapd.data.pending_config = {};
+hostapd.data.rpt_max_phy_override = {};
 
 hostapd.data.file_fields = {
 	vlan_file: true,
@@ -47,29 +48,117 @@ hostapd.data.bss_info_fields = {
 	ieee80211w: true,
 };
 
+function bss_is_mlo(bss)
+{
+	return bss.mld_ap != null && bss.mld_ap != "0" && bss.mld_ap != "false";
+}
+
+function is_mlo_bss(ifname)
+{
+	for (let phy, config in hostapd.data.config) {
+		if (!config || !config.bss)
+			continue;
+
+		for (let bss in config.bss)
+			if (bss.ifname == ifname && bss_is_mlo(bss))
+				return true;
+	}
+
+	return false;
+}
+
+function bss_radio_mask(ifname, hw_idx)
+{
+	let radio_mask = 0;
+	let mlo = false;
+
+	for (let phy, config in hostapd.data.config) {
+		if (!config || config.radio_idx == null || config.radio_idx < 0 || !config.bss)
+			continue;
+
+		for (let bss in config.bss) {
+			if (bss.ifname != ifname)
+				continue;
+
+			if (bss_is_mlo(bss))
+				mlo = true;
+
+			radio_mask |= 1 << config.radio_idx;
+			break;
+		}
+	}
+
+	if (hw_idx != null && hw_idx >= 0) {
+		if (mlo)
+			radio_mask |= 1 << hw_idx;
+		else
+			radio_mask = 1 << hw_idx;
+	}
+
+	return radio_mask;
+}
+
+function bss_key(ifname, phy, radio_idx) {
+	return `${ifname}:${phy}.${radio_idx}`;
+}
+
+let chan_width = {
+        "0" : "CHAN_WIDTH_20_NOHT",
+        "1" : "CHAN_WIDTH_20",
+        "2" : "CHAN_WIDTH_40",
+        "3" : "CHAN_WIDTH_80",
+        "4" : "CHAN_WIDTH_80P80",
+        "5" : "CHAN_WIDTH_160",
+        "6" : "CHAN_WIDTH_2160",
+        "7" : "CHAN_WIDTH_4320",
+        "8" : "CHAN_WIDTH_6480",
+        "9" : "CHAN_WIDTH_8640",
+        "10" : "CHAN_WIDTH_320",
+        "11" : "CHAN_WIDTH_UNKNOWN",
+};
+
+function get_bw(curr_chan_width) {
+
+        switch (chan_width[curr_chan_width]) {
+        case "CHAN_WIDTH_20_NOHT":
+        case "CHAN_WIDTH_20":
+                return 20;
+        case "CHAN_WIDTH_40":
+                return 40;
+        case "CHAN_WIDTH_80":
+                return 80;
+        case "CHAN_WIDTH_160":
+                return 160;
+        case "CHAN_WIDTH_320":
+                return 320;
+        default:
+                return 20;
+        }
+}
+
 //check if any ml bss is present on other radios
 function is_ml_bss(bss_name, radio_id) {
 	if (radio_id == -1)
 		return false;
 
-        for (let phy, config in hostapd.data.config) {
-                if (!config || config.radio_idx == null)
-                        continue;
+	for (let phy, config in hostapd.data.config) {
+		if (!config || config.radio_idx == null || !config.bss)
+			continue;
 
-                if (config.radio_idx == radio_id)
-                        continue;
+		if (config.radio_idx == radio_id)
+			continue;
 
-                for (let bss in config.bss) {
-                       if (!bss.mld_ap)
-                               continue;
-                        if (bss.ifname == bss_name) {
-                                hostapd.printf(`[debug] confirmed ml vap ${bss.created} mld_ap : ${bss.mld_ap} in ${config.radio_idx} checked for ${radio_id}`);
-                               return bss.created;
-                       }
-               }
-        }
+		for (let bss in config.bss) {
+			if (!bss_is_mlo(bss))
+				continue;
+			if (bss.ifname == bss_name) {
+				hostapd.printf(`[debug] confirmed ml vap ${bss.created} mld_ap : ${bss.mld_ap} in ${config.radio_idx} checked for ${radio_id}`);
+				return bss.created;
+			}
+		}
+	}
 
-       return false;
+	return false;
 }
 
 function update_bss(cfg)
@@ -112,11 +201,11 @@ channel=${config.radio.channel}
 		let bss = config.bss[i];
 		let type = i > 0 ? "bss" : "interface";
 		let nasid = bss.nasid ?? replace(bss.bssid, ":", "");
+		let bssid_line = match(bss.bssid, /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/) ? `bssid=${bss.bssid}\n` : "";
 
 		str += `
 ${type}=${bss.ifname}
-bssid=${bss.bssid}
-${join("\n", bss.data)}
+${bssid_line}${join("\n", bss.data)}
 nas_identifier=${nasid}
 `;
 		if (start_disabled)
@@ -128,11 +217,31 @@ start_disabled=1
 	return str;
 }
 
+function is_dfs_channel(center_freq, bw_mhz)
+{
+	if (center_freq < 5000 || center_freq > 5900)
+		return false;
+
+	let half_bw    = bw_mhz / 2;
+	let start_freq = center_freq - half_bw + 10;
+	let end_freq   = center_freq + half_bw - 10;
+
+	for (let sub = start_freq; sub <= end_freq; sub += 20) {
+		if (sub >= 5260 && sub <= 5320)
+			return true;
+		if (sub >= 5500 && sub <= 5720)
+			return true;
+	}
+	return false;
+}
+
 function iface_freq_info(iface, config, params)
 {
 	let freq = params.frequency;
 	if (!freq)
 		return null;
+
+	let rpt_max_phy = config.rpt_max_phy;
 
 	let sec_offset = params.sec_chan_offset;
 	if (sec_offset != -1 && sec_offset != 1)
@@ -157,12 +266,34 @@ function iface_freq_info(iface, config, params)
 	if (freq < 4000)
 		width = 0;
 
+	if (rpt_max_phy) {
+
+		let cfg_bw_mhz = 20;
+		if (sec_offset != null && sec_offset != 0 && width == 0)
+			cfg_bw_mhz = 40;
+		else if (width == 1)
+			cfg_bw_mhz = 80;
+		else if (width == 2)
+			cfg_bw_mhz = 160;
+		else if (width == 3)
+			cfg_bw_mhz = 320;
+
+		let center_freq = (cfg_bw_mhz > 20) ? (freq + cfg_bw_mhz / 2 - 10) : freq;
+
+		let is_dfs = is_dfs_channel(center_freq, cfg_bw_mhz);
+
+		let info = hostapd.freq_info(freq, sec_offset, width, null,
+					     0, 0, params.punct_bitmap,
+					     is_dfs);
+		return info;
+	}
+
 	if (params.chan_width != null && params.chan_width <=1)
 		sec_offset = 0;
 
 	return hostapd.freq_info(freq, sec_offset, width, params.chan_width,
 				 params.center_freq1, params.center_freq2,
-				 params.punct_bitmap);
+				 params.punct_bitmap, params.is_dfs, params.mcst);
 }
 
 function iface_add(phy, config, phy_status)
@@ -192,6 +323,48 @@ function iface_add(phy, config, phy_status)
 	return iface.start(freq_info) >= 0;
 }
 
+function get_sta_channel_per_band(iface, band)
+{
+	if (!iface) {
+		hostapd.printf(`get_sta_channel_per_band: iface is null`);
+		return null;
+	}
+
+	if (band == null || band < 0 || band > 2) {
+		hostapd.printf(`get_sta_channel_per_band: invalid band=${band}`);
+		return null;
+	}
+
+	hostapd.printf(`get_sta_channel_per_band: band=${band}`);
+
+	let resp;
+	try {
+		resp = ubus.call("wpa_supplicant", "get_sta_channel_per_band", {
+				 band: band});
+	} catch (e) {
+		hostapd.printf(`get_sta_channel_per_band: ubus call failed: ${e}`);
+		return null;
+	}
+
+	if (!resp) {
+		hostapd.printf("get_sta_channel_per_band: no response from supplicant");
+		return null;
+	}
+
+	if (resp.channel != null) {
+		hostapd.printf(`get_sta_channel_per_band(): resp.channel=${resp.channel}`);
+		return resp;
+	}
+
+	if (resp.channel_info != null) {
+		hostapd.printf(`get_sta_channel_per_band: resp.channel_info=${resp.channel_info}`);
+		return { channel: resp.channel_info };
+	}
+
+	hostapd.printf("get_sta_channel_per_band: no channel info in response");
+	return { channel: null };
+}
+
 function iface_config_macaddr_list(config)
 {
 	let macaddr_list = {};
@@ -216,6 +389,26 @@ function iface_update_supplicant_macaddr(phydev, config)
 	});
 }
 
+function bss_apply_start_disabled(bss_obj, config)
+{
+	// Check if start_disabled is set in BSS configuration
+	for (let line in config.data) {
+		let val = split(line, "=", 2);
+		if (val[0] == "start_disabled" && val[1] == "1") {
+			hostapd.printf(`Deleting BSS ${config.ifname} due to start_disabled=1`);
+			try {
+				bss_obj.delete();
+				hostapd.printf(`Successfully deleted BSS ${config.ifname}`);
+				return true; // Return true to indicate BSS was deleted
+			} catch (e) {
+				hostapd.printf(`Failed to delete BSS ${config.ifname}: ${e}`);
+			}
+			break;
+		}
+	}
+	return false; // Return false to indicate BSS was not deleted
+}
+
 function __iface_pending_next(pending, state, ret, data)
 {
 	let config = pending.config;
@@ -232,7 +425,7 @@ function __iface_pending_next(pending, state, ret, data)
 		return "create_bss";
 	case "create_bss":
 		hostapd.printf(`[debug] create ${bss.ifname} on phy ${phy}`);
-		let skip_wdev_add = is_ml_bss(bss.ifname, config.radio_idx);
+		let skip_wdev_add = bss_is_mlo(bss) && is_ml_bss(bss.ifname, config.radio_idx);
 		if (!skip_wdev_add) {
 			let err = phydev.wdev_add(bss.ifname, {
 				mode: "ap",
@@ -242,6 +435,18 @@ function __iface_pending_next(pending, state, ret, data)
 				hostapd.printf(`Failed to create ${bss.ifname} on phy ${phy}: ${err}`);
 				return null;
 			}
+		} else {
+			let old_radio_mask = wdev_get_radio_mask(bss.ifname);
+			let radio_mask = bss_radio_mask(bss.ifname, phydev.radio);
+
+			if (old_radio_mask == null || !radio_mask) {
+				hostapd.printf(`[error] Failed to get radio mask for ${bss.ifname}`);
+				return null;
+			}
+
+			if (old_radio_mask != radio_mask)
+				wdev_set_radio_mask(bss.ifname, radio_mask);
+			hostapd.printf(`[debug] radio mask ${radio_mask} set for ML BSS ${bss.ifname} radio index ${phydev.radio}, old mask ${old_radio_mask}`);
 		}
 		bss.created = true;
 		update_bss(config);
@@ -254,8 +459,16 @@ function __iface_pending_next(pending, state, ret, data)
 	case "check_phy":
 		let phy_status = data;
 		if (phy_status && phy_status.state == "COMPLETED") {
-			if (iface_add(phy, config, phy_status))
+			if (iface_add(phy, config, phy_status)) {
+				// Apply bss.delete() if start_disabled=1 is set for any interface.
+				for (let i = 0; i < length(config.bss); i++) {
+					let bss_obj = hostapd.bss[bss_key(config.bss[i].ifname, config.phy, config.radio_idx)];
+					if (bss_obj) {
+						bss_apply_start_disabled(bss_obj, config.bss[i]);
+					}
+				}
 				return "done";
+			}
 
 			hostapd.printf(`Failed to bring up phy ${phy} ifname=${bss.ifname} with supplicant provided frequency`);
 		}
@@ -266,8 +479,17 @@ function __iface_pending_next(pending, state, ret, data)
 		});
 		return "wpas_stopped";
 	case "wpas_stopped":
-		if (!iface_add(phy, config))
+		if (!iface_add(phy, config)) {
 			hostapd.printf(`hostapd.add_iface failed for phy ${phy} ifname=${bss.ifname}`);
+		} else {
+			// Apply bss.delete() if start_disabled=1 is set for any interface.
+			for (let i = 0; i < length(config.bss); i++) {
+				let bss_obj = hostapd.bss[bss_key(config.bss[i].ifname, config.phy, config.radio_idx)];
+				if (bss_obj) {
+					bss_apply_start_disabled(bss_obj, config.bss[i]);
+				}
+			}
+		}
 		pending.call("wpa_supplicant", "phy_set_state", {
 			phy: phydev.phy,
 			radio: phydev.radio,
@@ -355,6 +577,7 @@ function iface_restart(phydev, config, old_config)
 		pending.abort();
 
 	hostapd.remove_iface(phy, phydev.radio);
+
 	iface_remove(old_config,  phydev.radio);
 	iface_remove(config,  phydev.radio);
 
@@ -455,12 +678,41 @@ function bss_find_existing(config, prev_config, prev_hash)
 {
 	let hash = bss_config_hash(config.data);
 
+	// Primary match: identical config hash (fast path, covers all unchanged BSSes)
 	for (let i = 0; i < length(prev_config.bss); i++) {
 		if (!prev_hash[i] || hash != prev_hash[i])
 			continue;
 
 		prev_hash[i] = null;
 		return i;
+	}
+
+	// Secondary match: same ifname and BSSID, both old and new config are MLD,
+	// but config params changed (e.g. SSID change).  Preserve the existing
+	// interface so Step 9 handles it via bss_set_config (in-place beacon update).
+	//
+	// Restricted to MLD↔MLD only: ML↔non-ML transitions change the underlying
+	// netdevice architecture (link vs standalone netdev) and must go through the
+	// delete+re-add path.
+	let new_is_mld = config.mld_ap && config.mld_ap != "0";
+	if (new_is_mld) {
+		for (let i = 0; i < length(prev_config.bss); i++) {
+			if (!prev_hash[i])
+				continue;
+			if (prev_config.bss[i].ifname != config.ifname)
+				continue;
+			if (prev_config.bss[i].bssid != config.bssid)
+				continue;
+			// Both must be MLD: skip if old config was non-MLD (nonML→ML
+			// transition requires netdev recreation via delete+re-add).
+			let old_is_mld = prev_config.bss[i].mld_ap &&
+			                  prev_config.bss[i].mld_ap != "0";
+			if (!old_is_mld)
+				continue;
+
+			prev_hash[i] = null;
+			return i;
+		}
 	}
 
 	return -1;
@@ -477,7 +729,7 @@ function get_config_bss(config, idx)
 	if (!ifname)
 		hostapd.printf(`Could not find bss ${config.bss[idx].ifname}`);
 
-	return hostapd.bss[ifname];
+	return hostapd.bss[bss_key(ifname, config.phy, config.radio_idx)];
 }
 
 function iface_reload_config(name, phydev, config, old_config)
@@ -503,10 +755,10 @@ function iface_reload_config(name, phydev, config, old_config)
 		return false;
 	}
 
-	let first_bss = hostapd.bss[iface_name];
+	let first_bss = hostapd.bss[bss_key(iface_name, old_config.phy, old_config.radio_idx)];
 	if (!first_bss) {
+		//first bss might be started disabled. This might be ok. Try to continue.
 		hostapd.printf(`Could not find bss of previous interface ${iface_name}`);
-		return false;
 	}
 
 	let macaddr_list = iface_config_macaddr_list(config);
@@ -554,8 +806,13 @@ function iface_reload_config(name, phydev, config, old_config)
 		bss_list_cfg[i] = old_config.bss[prev];
 	}
 
-	if (config.mbssid && !bss_list_cfg[0]) {
-		hostapd.printf("First BSS changed with MBSSID enabled");
+	// When MBSSID is enabled and the first BSS config changed (e.g. SSID
+	// change via wifi reload), fall through to Step 2 which preserves the
+	// first BSS interface and lets bss_set_config handle the config update.
+	// Only bail out if the BSSID itself changed, which is handled below.
+	if (old_config.mbssid && !bss_list_cfg[0] &&
+	    config.bss[0].bssid != old_config.bss[0].bssid) {
+		hostapd.printf("First BSS BSSID changed with MBSSID enabled");
 		return false;
 	}
 
@@ -569,6 +826,29 @@ function iface_reload_config(name, phydev, config, old_config)
 			}
 
 			config.bss[0].bssid = old_config.bss[0].bssid;
+		}
+
+		// If the ifname of BSS[0] is changing AND the BSS is shared with
+		// another radio as an ML BSS, we must fall back to iface_restart —
+		// renaming would disrupt the MLD on the other radio.  A pure config
+		// change (e.g. SSID) that keeps the same ifname is safe to hot-reload.
+		if (config.bss[0].ifname != old_config.bss[0].ifname &&
+		    is_ml_bss(old_config.bss[0].ifname, config.radio_idx)) {
+			hostapd.printf(`First BSS ${old_config.bss[0].ifname} is ML BSS on another radio, cannot hot-reload`);
+			return false;
+		}
+
+		// Check if first BSS is transitioning between ML and non-ML states on the same radio.
+		// The rename operation doesn't properly update ML/SLO properties at kernel/driver level,
+		// so we need a full restart to properly recreate the interface with correct properties.
+		// Note: mld_ap can be "1" (enabled), "0" (disabled), or undefined (not set).
+		// We need to check the actual state, not just JavaScript truthiness since "0" is truthy.
+		let old_is_ml = old_config.bss[0].mld_ap && old_config.bss[0].mld_ap != "0";
+		let new_is_ml = config.bss[0].mld_ap && config.bss[0].mld_ap != "0";
+
+		if (old_is_ml != new_is_ml) {
+			hostapd.printf(`First BSS ${old_config.bss[0].ifname} transitioning between ML states, need full restart`);
+			return false;
 		}
 
 		let prev_bss = get_config_bss(old_config, 0);
@@ -587,13 +867,40 @@ function iface_reload_config(name, phydev, config, old_config)
 			continue;
 
 		let prev_bss = get_config_bss(old_config, i);
-		if (!prev_bss)
-			return false;
+		if (!prev_bss) {
+			// bss might be started disabled. Hostapd would have removed it.
+			// It should be ok. try to continue.
+			continue;
+		}
 
 		let ifname = old_config.bss[i].ifname;
 		hostapd.printf(`Remove bss '${ifname}' on phy '${name}'`);
 		prev_bss.delete();
-		wdev_remove(ifname);
+		if (!is_ml_bss(ifname, config.radio_idx)) {
+			hostapd.printf(`Delete wdev '${ifname}'`);
+			wdev_remove(ifname);
+		}
+	}
+
+	// Sync bss_list immediately after Step 3 (cascade deletion fix)
+	// When a TX BSS is deleted, MBSSID case, hostapd may
+	// remove associated non-TX BSSes. These BSSes were matched in Step 1 and are
+	// in bss_list[], but they're now deleted. We must clear them so Step 7 can recreate them.
+	if (old_config.mbssid) {
+		for (let j = 0; j < length(bss_list); j++) {
+			if (!bss_list[j])
+				continue;
+
+			let check_ifname = bss_list_cfg[j].ifname;
+			let check_key = bss_key(check_ifname, old_config.phy, old_config.radio_idx);
+			let test_bss = hostapd.bss[check_key];
+
+			if (!test_bss) {
+				hostapd.printf(`BSS '${check_ifname}' was auto-removed in Step 3 (non-TX cascade), clearing bss_list[${j}]`);
+				bss_list[j] = null;
+				bss_list_cfg[j] = null;
+			}
+		}
 	}
 
 	// Step 4: rename preserved interfaces, use temporary name on duplicates
@@ -607,7 +914,7 @@ function iface_reload_config(name, phydev, config, old_config)
 		if (old_ifname == new_ifname)
 			continue;
 
-		if (hostapd.bss[new_ifname]) {
+		if (hostapd.bss[bss_key(new_ifname, config.phy, config.radio_idx)]) {
 			new_ifname = "tmp_" + substr(hostapd.sha1(new_ifname), 0, 8);
 			push(rename_list, i);
 		}
@@ -632,34 +939,38 @@ function iface_reload_config(name, phydev, config, old_config)
 	}
 
 	// Step 6: assign BSSID for newly created interfaces
-	macaddr_list = iface_macaddr_init(phydev, config, macaddr_list);
-	for (let i = 0; i < length(config.bss); i++) {
-		if (bss_list[i])
-			continue;
-		let bsscfg = config.bss[i];
+	// Skip if driver/vendor address assignment is in use
+	hostapd.printf(`[debug] Step 6: config.radio.data=${config.radio.data}`);
+	if (filter(config.radio.data, (line) => match(line, /^use_driver_vendor_addr=1$/)).length) {
+		macaddr_list = iface_macaddr_init(phydev, config, macaddr_list);
+		for (let i = 0; i < length(config.bss); i++) {
+			if (bss_list[i])
+				continue;
+			let bsscfg = config.bss[i];
 
-		let mac_idx = macaddr_list[bsscfg.bssid];
-		if (mac_idx < 0)
-			macaddr_list[bsscfg.bssid] = i;
-		if (mac_idx == i)
-			continue;
+			let mac_idx = macaddr_list[bsscfg.bssid];
+			if (mac_idx < 0)
+				macaddr_list[bsscfg.bssid] = i;
+			if (mac_idx == i)
+				continue;
 
-		// statically assigned bssid of the new interface is in conflict
-		// with the bssid of a reused interface. reassign the reused interface
-		if (!bsscfg.default_macaddr) {
-			// can't update bssid of the first BSS, need to restart
-			if (!mac_idx < 0)
+			// statically assigned bssid of the new interface is in conflict
+			// with the bssid of a reused interface. reassign the reused interface
+			if (!bsscfg.default_macaddr) {
+				// can't update bssid of the first BSS, need to restart
+				if (!mac_idx < 0)
+					return false;
+
+				bsscfg = config.bss[mac_idx];
+			}
+
+			let addr = phydev.macaddr_next(i);
+			if (!addr) {
+				hostapd.printf(`Failed to generate mac address for phy ${name}`);
 				return false;
-
-			bsscfg = config.bss[mac_idx];
+			}
+			bsscfg.bssid = addr;
 		}
-
-		let addr = phydev.macaddr_next(i);
-		if (!addr) {
-			hostapd.printf(`Failed to generate mac address for phy ${name}`);
-			return false;
-		}
-		bsscfg.bssid = addr;
 	}
 
 	let config_inline = iface_gen_config(config);
@@ -669,8 +980,12 @@ function iface_reload_config(name, phydev, config, old_config)
 		let ifname = config.bss[i].ifname;
 		let bss = bss_list[i];
 
-		if (bss)
+		// mark created as true to existing bss and newly added bss.
+		// This is needed to avoid unnecessar update in Step 9.
+		if (bss) {
+			config.bss[i].created = true;
 			continue;
+		}
 
 		hostapd.printf(`Add bss ${ifname} on phy ${name}`);
 		bss_list[i] = iface.add_bss(config_inline, i);
@@ -678,10 +993,18 @@ function iface_reload_config(name, phydev, config, old_config)
 			hostapd.printf(`Failed to add new bss ${ifname} on phy ${name}`);
 			return false;
 		}
+
+		config.bss[i].created = true;
+
+		// Apply bss.delete() if start_disabled=1 is set for new interfaces.
+		// If deleted, clear the entry from bss_list so set_bss_order in
+		// Step 8 does not include the deleted BSS in the list sent to hostapd.
+		if (bss_apply_start_disabled(bss_list[i], config.bss[i]))
+			bss_list[i] = null;
 	}
 
-	// Step 8: update interface bss order
-	if (!iface.set_bss_order(bss_list)) {
+	// Step 8: update interface bss order (exclude deleted start_disabled BSS entries)
+	if (!iface.set_bss_order(filter(bss_list, (b) => b != null))) {
 		hostapd.printf(`Failed to update BSS order on phy '${name}'`);
 		return false;
 	}
@@ -691,8 +1014,16 @@ function iface_reload_config(name, phydev, config, old_config)
 		if (!bss_list_cfg[i])
 			continue;
 
+		// Skip BSS entries that were deleted in Step 7 due to start_disabled=1
+		if (!bss_list[i])
+			continue;
+
 		let ifname = config.bss[i].ifname;
-		let bss = bss_list[i];
+		// Always read the live bss object from hostapd.bss: a previous
+		// set_config() call (Phase 1/2) may have freed and re-added this
+		// BSS, making bss_list[i] stale.  Fall back to bss_list[i] only
+		// if the BSS is not found in the registry (e.g. not yet started).
+		let bss = hostapd.bss[bss_key(ifname, config.phy, config.radio_idx)] ?? bss_list[i];
 
 		if (is_equal(config.bss[i], bss_list_cfg[i]))
 			continue;
@@ -713,11 +1044,14 @@ function iface_reload_config(name, phydev, config, old_config)
 		if (is_equal(config.bss[i], bss_list_cfg[i]))
 			continue;
 
-		hostapd.printf(`Reload config for bss '${config.bss[0].ifname}' on phy '${name}'`);
+		hostapd.printf(`Reload config for bss '${config.bss[i].ifname}' on phy '${name}'`);
 		if (bss.set_config(config_inline, i) < 0) {
 			hostapd.printf(`Failed to set config for bss ${ifname}`);
 			return false;
 		}
+
+		// Apply bss.delete() if start_disabled=1 is set.
+		bss_apply_start_disabled(bss, config.bss[i]);
 	}
 
 	return true;
@@ -813,9 +1147,19 @@ function iface_load_config(phy, radio, filename)
 			continue;
 		}
 
-		if (val[0] == "#num_global_macaddr" ||
-		    val[0] == "mbssid")
+		if (val[0] == "#num_global_macaddr") {
 			config[substr(val[0], 1)] = int(val[1]);
+			continue;
+		}
+
+		if (val[0] == "mbssid") {
+			config.mbssid = int(val[1]);
+			continue;
+		}
+
+		if (val[0] == "rpt_max_phy") {
+			config.rpt_max_phy = int(val[1]);
+		}
 
 		push(config.radio.data, line);
 	}
@@ -837,8 +1181,15 @@ function iface_load_config(phy, radio, filename)
 			bss.mld_ap = lc(val[1]);
 		}
 
-		if (val[0] == "nas_identifier")
+		if (val[0] == "nas_identifier") {
 			bss.nasid = val[1];
+			continue;
+		}
+
+               if (val[0] == "config_id") {
+                       bss.config_id = val[1];
+                       continue;
+               }
 
 		if (val[0] == "bss") {
 			bss = config_add_bss(config, val[1]);
@@ -889,6 +1240,38 @@ function bss_config(bss_name) {
 	}
 }
 
+function phy_ap_status(phy, radio)
+{
+	let name = phy_name(phy, radio);
+
+	if (!name)
+		return { running: false };
+
+	let config = hostapd.data.config[name];
+	let iface = hostapd.interfaces[name];
+
+	if (!config || !config.bss)
+		return { running: false };
+
+	for (let bss in config.bss) {
+		if (!bss || !bss.ifname)
+			continue;
+
+		if (iface != null &&
+		    hostapd.bss[bss_key(bss.ifname, config.phy,
+					config.radio_idx)]) {
+			return { running: true };
+		}
+	}
+
+	return { running: false };
+}
+
+function notify_csa_result_event(freq, ret) {
+	hostapd.printf(`notify_chan_switch_result_event freq=${freq} ret=${ret}`);
+	ubus.defer("wpa_supplicant", "csa_finish_event", {freq: freq, ret: ret} );
+}
+
 let main_obj = {
 	reload: {
 		args: {
@@ -906,6 +1289,100 @@ let main_obj = {
 			return 0;
 		})
 	},
+	set_rpt_max_phy: {
+		args: {
+			phy: "",
+			radio: 0,
+			value: 0,
+		},
+		call: ex_wrap(function(req) {
+			let phy = phy_name(req.args.phy, req.args.radio);
+			if (!phy)
+				return libubus.STATUS_INVALID_ARGUMENT;
+
+			let val = int(req.args.value);
+			if (val != 0 && val != 1) {
+				hostapd.printf(`set_rpt_max_phy: invalid value ${val}, expected 0 or 1`);
+				return libubus.STATUS_INVALID_ARGUMENT;
+			}
+
+			let config = hostapd.data.config[phy];
+			if (!config) {
+				hostapd.printf(`set_rpt_max_phy: config not found for ${phy}`);
+				return libubus.STATUS_NOT_FOUND;
+			}
+
+			config.rpt_max_phy = val;
+
+			/* If STA is connected, reapply freq_info with the new rpt_max_phy settings
+			 * without watiting for apsta_state event.
+			 */
+			let iface = hostapd.interfaces[phy];
+			if (!iface) {
+				return libubus.STATUS_NOT_FOUND;
+			}
+
+			let phy_status;
+			try {
+				phy_status = ubus.call("wpa_supplicant", "phy_status", {
+							phy: req.args.phy,
+							radio: req.args.radio,
+						});
+			} catch (e) {
+				hostapd.printf(`rpt_max_phy_apply: phy_status call failed.`);
+				return  0;
+			}
+
+			if (!phy_status || phy_status.state != "COMPLETED")
+				return;
+
+			let freq_info = iface_freq_info(iface, config, phy_status);
+			if (!freq_info)
+				return;
+
+			hostapd.printf(`set_rpt_max_phy: re-applying freq_info for ${phy}`);
+
+			iface.start(freq_info);
+
+			return 0;
+		})
+	},
+	get_rpt_max_phy: {
+		args: {
+			phy: "",
+			radio: 0,
+		},
+		call: ex_wrap(function(req) {
+			let phy = phy_name(req.args.phy, req.args.radio);
+			if (!phy)
+				return libubus.STATUS_INVALID_ARGUMENT;
+
+			let config = hostapd.data.config[phy];
+			if (!config) {
+				hostapd.printf(`get_rpt_max_phy: config not found for ${phy}`);
+				return libubus.STATUS_NOT_FOUND;
+			}
+
+			let cur_val = config.rpt_max_phy;
+			if (cur_val == null)
+				cur_val = hostapd.data.rpt_max_phy_override[phy];
+			return {
+				rpt_max_phy: cur_val ? 1 : 0,
+			};
+		})
+	},
+	phy_ap_status: {
+		args: {
+			phy: "",
+			radio: 0,
+		},
+		call: ex_wrap(function(req) {
+			if (!req.args.phy)
+				return libubus.STATUS_INVALID_ARGUMENT;
+
+			return phy_ap_status(req.args.phy, req.args.radio);
+		})
+	},
 	apsta_state: {
 		args: {
 			phy: "",
@@ -919,47 +1396,98 @@ let main_obj = {
 			csa: true,
 			csa_count: 0,
 			punct_bitmap: 0,
+			mon_ifaces: "",
+			is_dfs: false,
+			wpa_state: "",
+			vap_type: 0,
+			mcst: 0,
 		},
 		call: ex_wrap(function(req) {
 			let phy = phy_name(req.args.phy, req.args.radio);
+			let mon_if_names = split(req.args.mon_ifaces, " ");
+
 			if (req.args.up == null || !phy)
 				return libubus.STATUS_INVALID_ARGUMENT;
 
 			let config = hostapd.data.config[phy];
 			if (!config || !config.bss || !config.bss[0] || !config.bss[0].ifname) {
 				hostapd.printf(`apsta_state: config not found for radio ${req.args.radio}`);
+				notify_csa_result_event(req.args.frequency, 0);
 				return 0;
 			}
 
 			let iface = hostapd.interfaces[phy];
 			if (!iface) {
+				if (req.args.wpa_state == "PRE_CONNECT") {
+					hostapd.printf(`apsta_state: iface not found, In pre-connect state notify wpa_supplicant`);
+					notify_csa_result_event(req.args.frequency, 0);
+				}
+
 				hostapd.printf(`apsta_state: iface not found for radio ${req.args.radio}`);
 				return 0;
 			}
 
+			let ret;
 			if (!req.args.up) {
 				hostapd.printf(`apsta_state: Stopping interfaces for radio ${req.args.radio}`);
-				iface.stop();
+				iface.stop({ wpa_state: req.args.wpa_state,
+					     vap_type: req.args.vap_type });
+				for (let mon in mon_if_names) {
+					if (mon == null)
+						continue;
+
+					ret = system(`ifconfig ${mon} down`);
+					if (ret) {
+						hostapd.printf(`Failed to bring down monitor interface ${mon}: ${ret}`);
+					}
+				}
 				return 0;
 			}
 
-			if (!req.args.frequency)
-				return libubus.STATUS_INVALID_ARGUMENT;
 
 			let freq_info = iface_freq_info(iface, config, req.args);
-			if (!freq_info)
-				return libubus.STATUS_UNKNOWN_ERROR;
-
-			hostapd.printf(`apsta_state: freq_info for radio ${req.args.radio} is ${freq_info}`);
-			let ret;
-			if (req.args.csa) {
-				freq_info.csa_count = req.args.csa_count ?? 10;
-				ret = iface.switch_channel(freq_info);
-			} else {
+			if (!freq_info) {
 				ret = iface.start(freq_info);
+				if (!ret)
+					return libubus.STATUS_UNKNOWN_ERROR;
+
+				return 0;
+			} else {
+				hostapd.printf(`apsta_state: freq_info for radio ${req.args.radio} is ${freq_info}`);
+				if (req.args.wpa_state) {
+					hostapd.printf(`apsta_state: received wpa_state ${req.args.wpa_state} for radio ${req.args.radio}`);
+					freq_info.wpa_state = req.args.wpa_state;
+				}
+				freq_info.vap_type = req.args.vap_type;
+				freq_info.mesh_origin = req.args.vap_type == 1;
+				if (req.args.csa) {
+					freq_info.csa_count = req.args.csa_count ?? 10;
+					ret = iface.switch_channel(freq_info);
+				} else {
+					ret = iface.start(freq_info);
+				}
+				if (!ret)
+					return libubus.STATUS_UNKNOWN_ERROR;
 			}
-			if (!ret)
-				return libubus.STATUS_UNKNOWN_ERROR;
+
+			let bw = get_bw(req.args.chan_width);
+
+                        for (let mon in mon_if_names) {
+                                ret = system(`ifconfig ${mon} up`);
+
+				if (ret) {
+					hostapd.printf(`Failed to bring up monitor interface ${mon}: ${ret}`);
+					continue;
+				}
+				if (freq_info.frequency == freq_info.center_freq1)
+					ret = system(`iw ${mon} set freq ${freq_info.frequency} ${bw}`);
+				else
+					ret = system(`iw ${mon} set freq ${freq_info.frequency} ${bw} ${freq_info.center_freq1}`);
+
+				if (ret) {
+					hostapd.printf(`Failed to set frequency for monitor interface ${mon}: ${ret}`);
+				}
+                        }
 
 			return 0;
 		})
@@ -1088,13 +1616,64 @@ let auth_obj = {};
 hostapd.data.auth_obj = ubus.publish("hostapd-auth", auth_obj);
 hostapd.udebug_set("hostapd", hostapd.data.ubus);
 
+const TRANSPORT_HEADER_SIZE_IN_BITS = 64;
+const SPI_LEN_IN_BITS = 32;
+
 function bss_event(type, name, data) {
 	let ubus = hostapd.data.ubus;
 
 	data ??= {};
 	data.name = name;
 	hostapd.data.obj.notify(`bss.${type}`, data, null, null, null, -1);
-	ubus.call("service", "event", { type: `hostapd.${name}.${type}`, data: {} });
+	ubus.defer("service", "event", { type: `hostapd.${name}.${type}`, data: {} });
+}
+
+function iface_channel_switch(phy, radio, iface, info)
+{
+	let msg = {
+		phy: phy,
+		radio: radio,
+		frequency: info.frequency,
+		channel: info.channel,
+		csa_count: info.csa_count,
+		new_ch_width: info.new_ch_width,
+		ch_seg_0: info.ch_seg_0,
+		ch_seg_1: info.ch_seg_1,
+		cac_abort: info.cac_abort ?? 0,
+	};
+
+	/* Keep compatibility with older producers using nol_channels[] */
+	if (info.nol_channel) {
+		msg.nol_channel = info.nol_channel;
+	} else if (info.nol_channels && length(info.nol_channels) > 0) {
+		msg.nol_channel = info.nol_channels[0];
+	}
+	hostapd.printf(`notify supplicant ${msg}`);
+	let status = ubus.defer("wpa_supplicant", "uplink_csa_notify", msg);
+	if (!status)
+	    hostapd.printf(`Failed to notify wpa_supplicant about channel switch for phy ${phy}`);
+}
+
+function iface_rcsa_tx(phy, radio, iface, info)
+{
+	if (!info || info.frequency == null || info.channel == null || info.switch_mode == null) {
+		hostapd.printf(`missing RCSA payload for ${phy}`);
+		return;
+	}
+
+	let msg = {
+		phy: phy,
+		radio: radio,
+		frequency: info.frequency,
+		channel: info.channel,
+		csa_count: info.csa_count,
+		switch_mode: info.switch_mode,
+		optional_ie_hex: info.optional_ie_hex ?? "",
+	};
+	hostapd.printf(`forward RCSA TX request ${msg}`);
+	let status = ubus.defer("wpa_supplicant", "notify_rcsa", msg);
+	if (!status)
+		hostapd.printf(`Failed to notify wpa_supplicant about RCSA for phy ${phy}`);
 }
 
 return {
@@ -1109,8 +1688,12 @@ return {
 		if (!phy)
 			return;
 
-		if (phy.radio_idx != null && phy.radio_idx >= 0)
-			wdev_set_radio_mask(name, 1 << phy.radio_idx);
+		if (phy.radio_idx != null && phy.radio_idx >= 0) {
+			let radio_mask = bss_radio_mask(name, phy.radio_idx);
+			hostapd.printf(`[debug] bss_create set mask ${radio_mask} for ${name} radio_idx ${phy.radio_idx}`);
+			if (radio_mask)
+				wdev_set_radio_mask(name, radio_mask);
+		}
 	},
 	bss_add: function(phy, name, obj) {
 		bss_event("add", name);
@@ -1167,10 +1750,11 @@ return {
 	config_nft_rule: function(table, chain, iface, add,
 				  dst_mac_addr, proto,
 				  v6_src_addr, v6_dst_addr, v4_src_addr, v4_dst_addr,
-				  sport, dport, mark, esp_spi, dscp) {
+				  sport, dport, mark, esp_spi, dscp, ip_family) {
 		let cmd = {};
 		if (add) {
                 let rule = "nft add rule netdev" + " " + table + " " + chain;
+		let pr = {};
 
 		if (dst_mac_addr)
 			rule = rule + " ether daddr " + dst_mac_addr;
@@ -1187,17 +1771,46 @@ return {
                 if (v4_dst_addr)
                         rule = rule + " ip daddr " + v4_dst_addr;
 
-		if (proto == 6)
-			rule = rule + " tcp ";
+		if (proto) {
+			let temp = {};
 
-		if (proto == 17)
-			rule = rule + " udp ";
+			if (ip_family == 4)
+				temp = " ip protocol ";
+			else
+				temp = " ip6 nexthdr ";
 
-                if (sport)
-                        rule = rule + " sport " + sport;
+			if (proto == 6)
+				pr = " tcp ";
 
-                if (dport)
-                        rule = rule + " dport " + dport;
+			if (proto == 17)
+				pr = " udp ";
+
+			if (proto == 50)
+				pr = " esp ";
+
+			if (pr) {
+				rule = rule + temp + pr;
+			}
+		}
+
+		if (pr) {
+			if (sport)
+				rule = rule + pr +" sport " + sport;
+
+	                if (proto == 17 && dport == 4500) {
+				rule = rule + pr + " dport { 4500, 5200 } ";
+			} else if (dport) {
+				rule = rule + pr + " dport " + dport;
+			}
+		}
+
+		if (esp_spi && proto == 50) {
+			rule = rule + " esp spi " + esp_spi;
+		}
+
+                if (esp_spi && proto == 17) {
+                        rule = rule + " @th," + TRANSPORT_HEADER_SIZE_IN_BITS +  "," + SPI_LEN_IN_BITS + " " + esp_spi;
+                }
 
                 rule = rule + " meta mark set " + mark + " counter";
 
@@ -1233,4 +1846,80 @@ return {
 
 		}
 	},
+	update_radio_mask: function(ifname, hw_idx) {
+		let old_mask = wdev_get_radio_mask(ifname);
+		let radio_mask = bss_radio_mask(ifname, hw_idx);
+
+		if (old_mask == null || !radio_mask) {
+			hostapd.printf(`[error] Failed to get radio mask for ${ifname}`);
+			return false;
+		}
+
+		if (old_mask != radio_mask)
+			wdev_set_radio_mask(ifname, radio_mask);
+		hostapd.printf(`[debug] radio mask ${radio_mask} set for BSS ${ifname} hw index ${hw_idx}, old mask ${old_mask}, mlo ${is_mlo_bss(ifname)}`);
+
+		return true;
+	},
+	notify_chan_switch_result_event: function(freq, ret) {
+		notify_csa_result_event(freq, ret ?? 0);
+	},
+	notify_acs_start: function(iface) {
+		hostapd.printf(`ACS start notification received`);
+		ubus.defer("wpa_supplicant", "abort_scan_for_acs", {});
+	},
+	notify_acs_completed: function(iface, success, channel, freq) {
+		hostapd.printf(`Send acs_completed event success=${success} channel=${channel} freq=${freq}`);
+		ubus.call("rptr_mgr", "acs_completed", {
+			event: "ACS-COMPLETED",
+			success: success,
+			channel: channel,
+			freq: freq
+		});
+	},
+	event: function(phy, radio, iface, ev, info) {
+		let intf = hostapd.interfaces[phy];
+		if (!intf) {
+			hostapd.printf(`no PHY for ifname ${phy}`);
+			return;
+		}
+		let phy_data = hostapd.data.config[phy];
+		if (!phy_data) {
+			hostapd.printf(`no PHY data for ifname ${phy} ${ev}`);
+			return;
+		}
+
+		hostapd.printf(`received event for ${phy} ${ev}`);
+
+		if (ev == "DFS_RCSA_TX") {
+			iface_rcsa_tx(phy, radio, intf, info);
+			return;
+		}
+
+		if (ev == "DFS_UPLINK_CHANNEL_SELECTED")
+			iface_channel_switch(phy, radio, intf, info);
+	},
+	disconnect_backhaul: function(phy, radio, iface) {
+		let intf = hostapd.interfaces[phy];
+		if (!intf) {
+			hostapd.printf(`no PHY for ifname ${phy}`);
+			return;
+		}
+		let phy_data = hostapd.data.config[phy];
+		if (!phy_data) {
+			 hostapd.printf(`no PHY data for ifname ${phy} ${radio}`);
+			 return;
+		}
+		hostapd.printf(`disconnect backhaul for ${phy} ${radio}`);
+		let msg = {
+			phy: phy,
+			radio: radio,
+		};
+
+		ubus.defer("wpa_supplicant", "disconnect_request", msg);
+	},
+	get_sta_channel_per_band: function(iface, band) {
+		return get_sta_channel_per_band(iface, band);
+	}
+
 };

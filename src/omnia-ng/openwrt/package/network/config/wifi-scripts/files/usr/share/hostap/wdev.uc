@@ -1,4 +1,11 @@
 #!/usr/bin/env ucode
+
+/*
+ * This has been copied from https://github.com/openwrt/openwrt which is under GPL-2.0-only license
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: GPL-2.0-only
+ */
+
 'use strict';
 import { vlist_new, is_equal, wdev_set_mesh_params, wdev_remove, wdev_set_up, phy_open } from "/usr/share/hostap/common.uc";
 import { readfile, writefile, basename, readlink, glob } from "fs";
@@ -31,10 +38,44 @@ function iface_start(wdev)
 	if (!wdev_config.macaddr && wdev.mode != "monitor")
 		wdev_config.macaddr = phydev.macaddr_next();
 	phydev.wdev_add(ifname, wdev_config);
+
+	// For Scan Radio VDEVs, set vap submode before bringing up interface
+	if (wdev.mode == "ap" && wdev.vap_submode == "scan") {
+		let vap_submode_value = 2;
+		system(`cfg80211tool ${ifname} vap_submode ${vap_submode_value}`);
+	}
 	wdev_set_up(ifname, true);
 	let htmode = wdev.htmode || "NOHT";
-	if (wdev.freq)
-		system(`iw dev ${ifname} set freq ${wdev.freq} ${htmode}`);
+
+	// Handle scan radio VAP creation using iw instead of hostapd
+	if (wdev.mode == "ap" && wdev.vap_submode == "scan" &&
+	    wdev.freq && wdev.ssid) {
+		let bw = wdev.bw || 20;
+		let beacon_int = wdev.beacon_interval || 100;
+		let dtim = wdev.dtim_period || 2;
+		let iw_cmd = `iw dev ${ifname} ap start ${wdev.ssid} ${wdev.freq} ${bw}`;
+
+		// Add center frequency for bandwidths >= 40MHz
+		if (wdev.center_freq) {
+			iw_cmd += ` ${wdev.center_freq}`;
+		}
+
+		iw_cmd += ` ${beacon_int} ${dtim}`;
+		system(iw_cmd);
+	}
+
+	if (wdev.is_multi_radio != null) {
+		if (wdev.mode == "monitor") {
+			if (wdev.center_freq) {
+				system(`iw dev ${ifname} add freq ${wdev.freq} ${wdev.bw} ${wdev.center_freq}`);
+			} else {
+				system(`iw dev ${ifname} add freq ${wdev.freq} ${wdev.bw}`);
+			}
+		}
+	} else {
+		if (wdev.freq)
+			system(`iw dev ${ifname} set freq ${wdev.freq} ${wdev.htmode}`);
+	}
 	if (wdev.mode == "adhoc") {
 		let cmd = ["iw", "dev", ifname, "ibss", "join", wdev.ssid, wdev.freq, htmode, "fixed-freq" ];
 		if (wdev.bssid)
@@ -45,7 +86,7 @@ function iface_start(wdev)
 		system(cmd);
 	} else if (wdev.mode == "mesh") {
 		let cmd = [ "iw", "dev", ifname, "mesh", "join", wdev.ssid, "freq", wdev.freq, htmode ];
-		for (let key in [ "basic-rates", "mcast-rate", "beacon-interval" ])
+		for (let key in [ "mcast-rate", "beacon-interval", "ru-puncturing-bitmap" ])
 			if (wdev[key])
 				push(cmd, key, wdev[key]);
 		system(cmd);

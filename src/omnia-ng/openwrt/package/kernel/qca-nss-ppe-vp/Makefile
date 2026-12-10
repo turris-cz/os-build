@@ -2,12 +2,12 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=qca-nss-ppe-vp
-PKG_VERSION:=1.0.r26
+PKG_VERSION:=1.0.r40
 
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/nss-ppe.git
 PKG_SOURCE_PROTO:=git
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
-PKG_MIRROR_HASH:=6187589b15e0971e62cc781536d668a494176331d262850a6ad7d6e15382a44d
+PKG_SOURCE_VERSION:=2643ee23ccf7bc9fbe03c1268d8d1dc4846a0b72
+PKG_MIRROR_HASH:=74ded8ab9d1bc87ba1bb4fb4e730e301c5960fec30e096de8ec2cc8ada04bc3e
 
 PKG_BUILD_DEPENDS :=
 MAKE_OPTS:=

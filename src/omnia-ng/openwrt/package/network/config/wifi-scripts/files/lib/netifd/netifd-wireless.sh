@@ -1,3 +1,7 @@
+# This has been copied from https://github.com/openwrt/openwrt which is under GPL-2.0-only license
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: GPL-2.0-only
+
 NETIFD_MAIN_DIR="${NETIFD_MAIN_DIR:-/lib/netifd}"
 
 . /usr/share/libubox/jshn.sh
@@ -39,7 +43,7 @@ prepare_key_wep() {
 }
 
 _wdev_prepare_channel() {
-	json_get_vars channel band hwmode
+	json_get_vars channel band hwmode cfreq2
 
 	auto_channel=0
 	enable_ht=0
@@ -80,6 +84,15 @@ _wdev_prepare_channel() {
 			esac
 		;;
 	esac
+}
+
+_wdev_handler_1() {
+	interface=$4
+	json_load "$1"
+	json_select config
+	_wdev_prepare_channel
+	json_select ..
+	eval "drv_$2_$3 \"$interface\""
 }
 
 _wdev_handler() {
@@ -211,6 +224,9 @@ wireless_vif_parse_encryption() {
 	auth_mode_open=1
 	auth_mode_shared=0
 	auth_type=none
+	wpa=0
+	wpa_cipher=
+	eapol_key_index_workaround=0
 
 	if [ "$hwmode" = "ad" ]; then
 		wpa_cipher="GCMP"
@@ -221,15 +237,11 @@ wireless_vif_parse_encryption() {
 	case "$encryption" in
 		*tkip+aes|*tkip+ccmp|*aes+tkip|*ccmp+tkip) wpa_cipher="CCMP TKIP";;
 		*ccmp256) wpa_cipher="CCMP-256";;
-		*aes|*ccmp) wpa_cipher="CCMP";;
-		*tkip) wpa_cipher="TKIP";;
-		*gcmp256) wpa_cipher="GCMP-256";;
-		*gcmp) wpa_cipher="GCMP";;
-		wpa3-192*) wpa_cipher="GCMP-256";;
+		*gcmp | *sae-ext-key | akm24*) wpa_cipher="GCMP CCMP GCMP-256";;
+		*gcmp256 | wpa3-192*) wpa_cipher="GCMP-256";;
+		*aes|*ccmp| psk2 | wpa2 | sae* | owe | dpp) wpa_cipher="CCMP";;
+		*tkip | wpa | psk) wpa_cipher="TKIP";;
 	esac
-
-	# 802.11n requires CCMP for WPA
-	[ "$enable_ht:$wpa_cipher" = "1:TKIP" ] && wpa_cipher="CCMP TKIP"
 
 	# Examples:
 	# psk-mixed/tkip    => WPA1+2 PSK, TKIP
@@ -237,7 +249,7 @@ wireless_vif_parse_encryption() {
 	# wpa2/tkip+aes     => WPA2 RADIUS, CCMP+TKIP
 
 	case "$encryption" in
-		wpa2*|wpa3*|*psk2*|psk3*|sae*|owe*)
+		wpa2*|wpa3*|*psk2*|psk3*|*sae*|owe*|dpp)
 			wpa=2
 		;;
 		wpa*mixed*|*psk*mixed*)
@@ -251,6 +263,13 @@ wireless_vif_parse_encryption() {
 			wpa_cipher=
 		;;
 	esac
+	# Standlone TKIP is no longer allowed
+	# TKIP alone is now prohibited by WFA so the only
+	# combination left must be CCMP+TKIP (wpa=3)
+	[ "$wpa_cipher" = "TKIP" ] && {
+		wpa=3
+		wpa_cipher="CCMP TKIP"
+	}
 	wpa_pairwise="$wpa_cipher"
 
 	case "$encryption" in
@@ -269,17 +288,37 @@ wireless_vif_parse_encryption() {
 		psk3-mixed*|sae-mixed*)
 			auth_type=psk-sae
 		;;
+		sae-sae_ext_key)
+			auth_type=sae-sae_ext_key
+		;;
+		akm24-sae-mixed)
+			auth_type=psk-sae-sae_ext_key
+		;;
+		sae-ext-key)
+			auth_type=sae-ext-key
+		;;
+		ft-sae-ext-key)
+			auth_type=ft-sae-ext-key
+		;;
 		psk3*|sae*)
 			auth_type=sae
 		;;
 		*psk*)
 			auth_type=psk
 		;;
-		*wpa*|*8021x*)
+		*wpa*)
 			auth_type=eap
+			eapol_key_index_workaround=1
+		;;
+		*8021x*)
+			auth_type=eap
+			eapol_version=2
+			eap_server=0
 		;;
 		*wep*)
 			auth_type=wep
+			wpa=0
+			wpa_pairwise=
 			case "$encryption" in
 				*shared*)
 					auth_mode_open=0
@@ -289,6 +328,9 @@ wireless_vif_parse_encryption() {
 					auth_mode_shared=1
 				;;
 			esac
+		;;
+		dpp)
+			auth_type=dpp;
 		;;
 	esac
 
@@ -306,7 +348,7 @@ _wireless_set_brsnoop_isolation() {
 	json_get_vars isolate proxy_arp
 
 	[ ${isolate:-0} -gt 0 -o -z "$network_bridge" ] && return
-	[ ${multicast_to_unicast:-1} -gt 0 -o ${proxy_arp:-0} -gt 0 ] && json_add_boolean isolate 1
+	[ ${multicast_to_unicast:-0} -gt 0 -o ${proxy_arp:-0} -gt 0 ] && json_add_boolean isolate 1
 }
 
 for_each_interface() {
@@ -373,13 +415,12 @@ for_each_station() {
 }
 
 _wdev_common_device_config() {
-	config_add_string channel hwmode band htmode noscan
+	config_add_string channel hwmode band htmode noscan cfreq2
 }
 
 _wdev_common_iface_config() {
 	config_add_string mode ssid encryption 'key:wpakey'
 	config_add_boolean bridge_isolate
-	config_add_array tags
 }
 
 _wdev_common_vlan_config() {

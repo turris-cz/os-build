@@ -1,3 +1,9 @@
+/*
+ * This has been copied from https://github.com/openwrt/openwrt which is under GPL-2.0-only license
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: GPL-2.0-only
+ */
+
 import * as nl80211 from "nl80211";
 import * as rtnl from "rtnl";
 import { readfile, glob, basename, readlink, open } from "fs";
@@ -8,6 +14,17 @@ const iftypes = {
 	sta: nl80211.const.NL80211_IFTYPE_STATION,
 	adhoc: nl80211.const.NL80211_IFTYPE_ADHOC,
 	monitor: nl80211.const.NL80211_IFTYPE_MONITOR,
+};
+
+const monitor_flags_map = {
+	fcsfail: "fcsfail",
+	plcpfail: "plcpfail",
+	control: "control",
+	other_bss: "other_bss",
+	cook_frames: "cook_frames",
+	active: "active",
+	skip_tx: "skip_tx",
+	skip_rx: "skip_rx",
 };
 
 const mesh_params = {
@@ -39,6 +56,19 @@ const mesh_params = {
 	mesh_power_mode: "power_mode",
 	mesh_nolearn: "nolearn"
 };
+
+function parse_monitor_flags(flag_list) {
+	let mntr_flags = {};
+	for (let flag_str in flag_list) {
+		let nl_flag_val = monitor_flags_map[flag_str];
+		if (nl_flag_val) {
+			mntr_flags[nl_flag_val] = 1;
+		} else {
+			warn(`Unknown monitor flag: ${flag_str}\n`);
+		}
+	}
+	return mntr_flags;
+}
 
 function wdev_remove(name)
 {
@@ -74,6 +104,22 @@ function find_reusable_wdev(phyidx)
 	return null;
 }
 
+function wdev_get_radio_mask(name)
+{
+	nl80211.error(); // Clear previous errors
+	let wdev = nl80211.request(nl80211.const.NL80211_CMD_GET_INTERFACE,
+				   0,
+				   { dev: name });
+
+	let error = nl80211.error();
+	if (error || !wdev) {
+		print(`error: Failed to get radio mask, iface ${name} error ${error} wdev ${wdev}\n`);
+		return null;
+	}
+
+	return wdev.vif_radio_mask;
+}
+
 function wdev_set_radio_mask(name, mask)
 {
 	nl80211.request(nl80211.const.NL80211_CMD_SET_INTERFACE, 0, {
@@ -103,6 +149,13 @@ function wdev_create(phy, name, data)
 		req.mac = data.macaddr;
 	if (data.radio != null && data.radio >= 0)
 		req.vif_radio_mask = 1 << data.radio;
+
+	if (data.mode == "monitor") {
+		if (data.monitor_flags){
+			let flags_list = split(data.monitor_flags, " ");
+			req.mntr_flags = parse_monitor_flags(flags_list);
+		}
+	}
 
 	nl80211.error();
 
@@ -169,7 +222,8 @@ function macaddr_split(str)
 
 function macaddr_join(addr)
 {
-	return join(":", map(addr, (val) => sprintf("%02x", val)));
+	/* Clamp each octet to 8 bits before formatting */
+	return join(":", map(addr, (val) => sprintf("%02x", val & 0xff)));
 }
 
 function wdev_macaddr(wdev)
@@ -204,6 +258,7 @@ const phy_proto = {
 		let mbssid = int(data.mbssid ?? 0) > 0;
 		let num_global = int(data.num_global ?? 1);
 		let use_global = !mbssid && idx < num_global;
+		let mbssid_group_size = int(data.mbssid_group_size ?? 4);
 
 		let base_addr = phy_sysfs_file(phy, "macaddress");
 		if (!base_addr)
@@ -213,12 +268,7 @@ const phy_proto = {
 		if (!base_mask)
 			return null;
 
-		if (base_mask == "00:00:00:00:00:00")
-			base_mask = "ff:ff:ff:ff:ff:ff";
-
-		if (data.macaddr_base)
-			base_addr = data.macaddr_base;
-		else if (base_mask == "ff:ff:ff:ff:ff:ff" &&
+		if (base_mask == "00:00:00:00:00:00" &&
 		    (radio_idx > 0 || idx >= num_global)) {
 			let addrs = split(phy_sysfs_file(phy, "addresses"), "\n");
 
@@ -231,12 +281,28 @@ const phy_proto = {
 				if (idx < length(addrs))
 					return addrs[idx];
 			}
+			base_mask = "ff:ff:ff:ff:ff:ff";
 		}
 
 		if (!idx && !mbssid)
 			return base_addr;
 
 		let addr = macaddr_split(base_addr);
+		let maxbssid_ind = 0;
+		if (mbssid) {
+			let num_bss_nontx = mbssid_group_size - 1;
+			while (num_bss_nontx > 0) {
+				maxbssid_ind++;
+				num_bss_nontx >>= 1;
+			}
+		}
+		let maxbssid = 2 ** maxbssid_ind;
+		if (mbssid && idx >= maxbssid) {
+			addr[5] = ((addr[5] >> maxbssid_ind) << maxbssid_ind);
+			addr[5] = addr[5] + (idx / maxbssid) * maxbssid;
+			idx = idx % maxbssid;
+		}
+
 		let mask = macaddr_split(base_mask);
 		let type;
 
@@ -257,11 +323,21 @@ const phy_proto = {
 				idx--;
 			addr[0] |= 2;
 			addr[0] ^= idx << 2;
+			addr[0] %= 256;
 			break;
 		case "b5":
-			if (mbssid)
+			if (mbssid) {
 				addr[0] |= 2;
-			addr[5] ^= idx;
+				let size = maxbssid;
+				let B = addr[5] % size;
+				let loct = addr[5];
+				addr[5] = loct - B + ((B+idx) % size);
+				addr[5] %= 256;
+			} else {
+				/* Ensure last octet remains within 0..255 */
+				addr[5] ^= idx;
+				addr[5] %= 256;
+			}
 			break;
 		default:
 			for (let i = 5; i > 0; i--) {
@@ -418,4 +494,4 @@ function vlist_new(cb) {
 	}, vlist_proto);
 }
 
-export { wdev_remove, wdev_create, wdev_set_mesh_params, wdev_set_radio_mask, wdev_set_up, is_equal, vlist_new, phy_is_fullmac, phy_open };
+export { wdev_remove, wdev_create, wdev_set_mesh_params, wdev_get_radio_mask, wdev_set_radio_mask, wdev_set_up, is_equal, vlist_new, phy_is_fullmac, phy_open };

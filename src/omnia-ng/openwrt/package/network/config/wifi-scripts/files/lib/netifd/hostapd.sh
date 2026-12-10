@@ -1,18 +1,39 @@
+# This has been copied from https://github.com/openwrt/openwrt which is under GPL-2.0-only license
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: GPL-2.0-only
+
 . /lib/functions/network.sh
 . /lib/functions.sh
+
+hostapd_if_action_policy_uci_vars="\
+				   external_plugin_action_policy_radio \
+				   external_plugin_action_policy_radio_neighbour_req \
+				   external_plugin_action_policy_wnm \
+				   external_plugin_action_policy_wnm_btm_query \
+				   external_plugin_action_policy_wnm_btm_resp \
+				   external_plugin_action_policy_wnm_btm_req \
+				   external_plugin_action_policy_wmm \
+				   external_plugin_action_policy_wmm_addts_req \
+				   external_plugin_action_policy_wmm_delts \
+				   external_plugin_action_policy_wnm_dms_req \
+				   external_plugin_action_policy_wnm_dms_resp \
+				   external_plugin_action_policy_ft \
+				   external_plugin_action_policy_ft_req \
+				   external_plugin_action_policy_ft_resp \
+				   external_plugin_action_policy_vendor"
 
 wpa_supplicant_add_rate() {
 	local var="$1"
 	local val="$(($2 / 1000))"
 	local sub="$((($2 / 100) % 10))"
-	append $var "$val" ","
-	[ $sub -gt 0 ] && append $var "."
+	append "$var" "$val" ","
+	[ $sub -gt 0 ] && append "$var" "."
 }
 
 hostapd_add_rate() {
 	local var="$1"
 	local val="$(($2 / 100))"
-	append $var "$val" " "
+	append "$var" "$val" " "
 }
 
 hostapd_append_wep_key() {
@@ -24,36 +45,47 @@ hostapd_append_wep_key() {
 		[1234])
 			for idx in 1 2 3 4; do
 				local zidx
-				zidx="$(($idx - 1))"
+				zidx="$((idx - 1))"
 				json_get_var ckey "key${idx}"
 				[ -n "$ckey" ] && \
-					append $var "wep_key${zidx}=$(prepare_key_wep "$ckey")" "$N$T"
+					append "$var" "wep_key${zidx}=$(prepare_key_wep "$ckey")" "$N$T"
 			done
 			wep_keyidx="$((key - 1))"
 		;;
 		*)
-			append $var "wep_key0=$(prepare_key_wep "$key")" "$N$T"
+			append "$var" "wep_key0=$(prepare_key_wep "$key")" "$N$T"
 		;;
 	esac
 }
 
 hostapd_append_wpa_key_mgmt() {
-	local auth_type_l="$(echo $auth_type | tr 'a-z' 'A-Z')"
+	local auth_type_l
+	auth_type_l="$(echo "$auth_type" | tr 'a-z' 'A-Z')"
 
 	case "$auth_type" in
 		psk|eap)
 			append wpa_key_mgmt "WPA-$auth_type_l"
 			[ "${wpa:-2}" -ge 2 ] && [ "${ieee80211r:-0}" -gt 0 ] && append wpa_key_mgmt "FT-${auth_type_l}"
-			[ "${ieee80211w:-0}" -gt 0 ] && append wpa_key_mgmt "WPA-${auth_type_l}-SHA256"
+			[ "${ieee80211w:-0}" -gt 0 ] && [ "${rsn_override_mfp:-0}" -eq 0 ] && append wpa_key_mgmt "WPA-${auth_type_l}-SHA256"
 		;;
 		eap192)
 			append wpa_key_mgmt "WPA-EAP-SUITE-B-192"
 			[ "${ieee80211r:-0}" -gt 0 ] && append wpa_key_mgmt "FT-EAP-SHA384"
+			group_cipher="GCMP-256"
 		;;
 		eap-eap2)
 			append wpa_key_mgmt "WPA-EAP"
 			append wpa_key_mgmt "WPA-EAP-SHA256"
 			[ "${ieee80211r:-0}" -gt 0 ] && append wpa_key_mgmt "FT-EAP"
+		;;
+		eap-eap192)
+			append wpa_key_mgmt "WPA-EAP-SUITE-B-192"
+			append wpa_key_mgmt "WPA-EAP"
+			[ "${ieee80211r:-0}" -gt 0 ] && {
+				append wpa_key_mgmt "FT-EAP-SHA384"
+				append wpa_key_mgmt "FT-EAP"
+			}
+			[ "${ieee80211w:-0}" -gt 0 ] && append wpa_key_mgmt "WPA-EAP-SHA256"
 		;;
 		eap2)
 			[ "${ieee80211r:-0}" -gt 0 ] && append wpa_key_mgmt "FT-EAP"
@@ -66,12 +98,29 @@ hostapd_append_wpa_key_mgmt() {
 		psk-sae)
 			append wpa_key_mgmt "WPA-PSK"
 			[ "${ieee80211r:-0}" -gt 0 ] && append wpa_key_mgmt "FT-PSK"
-			[ "${ieee80211w:-0}" -gt 0 ] && append wpa_key_mgmt "WPA-PSK-SHA256"
+			[ "${ieee80211w:-0}" -eq 2 ] && append wpa_key_mgmt "WPA-PSK-SHA256"
 			append wpa_key_mgmt "SAE"
 			[ "${ieee80211r:-0}" -gt 0 ] && append wpa_key_mgmt "FT-SAE"
 		;;
+		psk-sae-sae_ext_key)
+			append wpa_key_mgmt "WPA-PSK SAE SAE-EXT-KEY"
+			[ "${ieee80211r:-0}" -gt 0 ] && append wpa_key_mgmt "FT-PSK FT-SAE FT-SAE-EXT-KEY"
+			[ "${ieee80211w:-0}" -eq 2 ] && append wpa_key_mgmt "WPA-PSK-SHA256"
+		;;
+		sae-sae_ext_key)
+			append wpa_key_mgmt "SAE SAE-EXT-KEY"
+		;;
 		owe)
 			append wpa_key_mgmt "OWE"
+		;;
+		sae-ext-key)
+			append wpa_key_mgmt "SAE-EXT-KEY"
+		;;
+		ft-sae-ext-key)
+			append wpa_key_mgmt "FT-SAE-EXT-KEY"
+		;;
+		dpp)
+			append wpa_key_mgmt "DPP"
 		;;
 	esac
 
@@ -107,7 +156,6 @@ hostapd_add_log_config() {
 hostapd_common_add_device_config() {
 	config_add_array basic_rate
 	config_add_array supported_rates
-	config_add_string beacon_rate
 
 	config_add_string country country3
 	config_add_boolean country_ie doth
@@ -118,10 +166,10 @@ hostapd_common_add_device_config() {
 	config_add_int cell_density
 	config_add_int rts_threshold
 	config_add_int rssi_reject_assoc_rssi
+	config_add_int rssi_reject_assoc_timeout
+	config_add_int rssi_deauth_grace_samples
 	config_add_int rssi_ignore_probe_request
 	config_add_int maxassoc
-	config_add_int reg_power_type
-	config_add_boolean stationary_ap
 
 	config_add_string acs_chan_bias
 	config_add_array hostapd_options
@@ -140,8 +188,8 @@ hostapd_prepare_device_config() {
 
 	json_get_vars country country3 country_ie beacon_int:100 doth require_mode legacy_rates \
 		acs_chan_bias local_pwr_constraint spectrum_mgmt_required airtime_mode cell_density \
-		rts_threshold beacon_rate rssi_reject_assoc_rssi rssi_ignore_probe_request maxassoc \
-		mbssid:0 band reg_power_type stationary_ap
+		rts_threshold rssi_reject_assoc_rssi rssi_reject_assoc_timeout rssi_deauth_grace_samples rssi_ignore_probe_request maxassoc \
+		mbssid:0
 
 	hostapd_set_log_options base_cfg
 
@@ -152,7 +200,14 @@ hostapd_prepare_device_config() {
 	set_default airtime_mode 0
 	set_default cell_density 0
 
-	[ -n "$country" ] && {
+	if [ -z "$country" ]; then
+		local iw_country="$(iw reg get 2>/dev/null | awk -F '[: ]+' '$1=="country" && ++n==2 { print $2; exit }')"
+		if [ -n "$iw_country" ]; then
+			set_default country "$iw_country"
+		fi
+	fi
+
+	[ -n "$country" ] && [ "$country" != "00" ] && {
 		append base_cfg "country_code=$country" "$N"
 		[ -n "$country3" ] && append base_cfg "country3=$country3" "$N"
 
@@ -161,7 +216,7 @@ hostapd_prepare_device_config() {
 			[ -n "$local_pwr_constraint" ] && append base_cfg "local_pwr_constraint=$local_pwr_constraint" "$N"
 			[ "$spectrum_mgmt_required" -gt 0 ] && append base_cfg "spectrum_mgmt_required=$spectrum_mgmt_required" "$N"
 		}
-		[ "$hwmode" = "a" -a "$doth" -gt 0 ] && append base_cfg "ieee80211h=1" "$N"
+		([ "$hwmode" = "a" ] && [ "$doth" -gt 0 ]) && append base_cfg "ieee80211h=1" "$N"
 	}
 
 	[ -n "$acs_chan_bias" ] && append base_cfg "acs_chan_bias=$acs_chan_bias" "$N"
@@ -234,23 +289,14 @@ hostapd_prepare_device_config() {
 	done
 
 	[ -n "$rssi_reject_assoc_rssi" ] && append base_cfg "rssi_reject_assoc_rssi=$rssi_reject_assoc_rssi" "$N"
+	[ -n "$rssi_reject_assoc_timeout" ] && append base_cfg "rssi_reject_assoc_timeout=$rssi_reject_assoc_timeout" "$N"
+	[ -n "$rssi_deauth_grace_samples" ] && append base_cfg "rssi_deauth_grace_samples=$rssi_deauth_grace_samples" "$N"
 	[ -n "$rssi_ignore_probe_request" ] && append base_cfg "rssi_ignore_probe_request=$rssi_ignore_probe_request" "$N"
-	[ -n "$beacon_rate" ] && append base_cfg "beacon_rate=$beacon_rate" "$N"
-	[ -n "$rlist" ] && append base_cfg "supported_rates=$rlist" "$N"
-	[ -n "$brlist" ] && append base_cfg "basic_rates=$brlist" "$N"
 	append base_cfg "beacon_int=$beacon_int" "$N"
 	[ -n "$rts_threshold" ] && append base_cfg "rts_threshold=$rts_threshold" "$N"
 	[ "$airtime_mode" -gt 0 ] && append base_cfg "airtime_mode=$airtime_mode" "$N"
 	[ -n "$maxassoc" ] && append base_cfg "iface_max_num_sta=$maxassoc" "$N"
 	[ "$mbssid" -gt 0 ] && [ "$mbssid" -le 2 ] && append base_cfg "mbssid=$mbssid" "$N"
-
-	[ "$band" = "6g" ] && {
-		set_default reg_power_type 0
-		append base_cfg "he_6ghz_reg_pwr_type=$reg_power_type" "$N"
-	}
-
-	set_default stationary_ap 1
-	append base_cfg "stationary_ap=$stationary_ap" "$N"
 
 	json_get_values opts hostapd_options
 	for val in $opts; do
@@ -267,6 +313,7 @@ hostapd_common_add_bss_config() {
 	config_add_string 'bssid:macaddr' 'ssid:string'
 	config_add_boolean wds wmm uapsd hidden utf8_ssid ppsk
 
+	config_add_int rssi_reject_assoc_rssi rssi_reject_assoc_timeout rssi_deauth_grace_samples
 	config_add_int maxassoc max_inactivity
 	config_add_boolean disassoc_low_ack isolate short_preamble skip_inactivity_poll
 
@@ -293,6 +340,12 @@ hostapd_common_add_bss_config() {
 
 	config_add_int bss_load_update_period chan_util_avg_period
 
+	config_add_int oce
+	config_add_int oce_tx_power oce_dl_availcap oce_ul_availcap oce_ess_edge oce_ess_rssi_threshold
+	config_add_boolean oce_ess_report
+	config_add_string oce_ip_subnet_id
+	config_add_string beacon_rate probe_resp_rate
+
 	config_add_string dae_client
 	config_add_string dae_secret
 	config_add_int dae_port
@@ -316,7 +369,9 @@ hostapd_common_add_bss_config() {
 
 	config_add_string wpa_psk_file
 
-	config_add_int multi_ap
+	config_add_int multi_ap he_6ghz_min_rate
+
+	config_add_int multi_ap_vlanid
 
 	config_add_boolean wps_pushbutton wps_label ext_registrar wps_pbc_in_m1
 	config_add_int wps_ap_setup_locked wps_independent
@@ -324,11 +379,12 @@ hostapd_common_add_bss_config() {
 	config_add_string multi_ap_backhaul_ssid multi_ap_backhaul_key
 
 	config_add_boolean wnm_sleep_mode wnm_sleep_mode_no_keys bss_transition mbo
-	config_add_int time_advertisement
+	config_add_int time_advertisement mbo_cell_data_conn_pref
 	config_add_string time_zone
 	config_add_string vendor_elements
 
 	config_add_boolean ieee80211k rrm_neighbor_report rrm_beacon_report
+	config_add_int rnr rnr_ie_allowed
 
 	config_add_boolean ftm_responder stationary_ap
 	config_add_string lci civic
@@ -349,16 +405,31 @@ hostapd_common_add_bss_config() {
 	config_add_int mcast_rate
 	config_add_array basic_rate
 	config_add_array supported_rates
+	config_add_array basic_rates
 
 	config_add_boolean sae_require_mfp
 	config_add_int sae_pwe
+	config_add_int external_plugin_enable
+	config_add_int plugin_eap_offload
+	config_add_int externally_triggered_m3
+	config_add_int plugin_eapol_key_offload
+	config_add_int external_pmk_cache
+	config_add_int external_plugin_auth_policy
+	config_add_int external_plugin_remote_auth_policy
+	config_add_int external_plugin_assoc_policy
+	config_add_int external_plugin_deauth_policy
+	config_add_int external_plugin_disassoc_policy
+	config_add_int $hostapd_if_action_policy_uci_vars
+
+	config_add_int control_frame_protection
+	config_add_int cip_padding_delay
 
 	config_add_string 'owe_transition_bssid:macaddr' 'owe_transition_ssid:string'
 	config_add_string owe_transition_ifname
 
 	config_add_boolean iw_enabled iw_internet iw_asra iw_esr iw_uesa
 	config_add_int iw_access_network_type iw_venue_group iw_venue_type
-	config_add_int iw_ipaddr_type_availability iw_gas_address3
+	config_add_int iw_ipaddr_type_availability iw_gas_address3 iw_bss_priority iw_bss_priority_status
 	config_add_string iw_hessid iw_network_auth_type iw_qos_map_set
 	config_add_array iw_roaming_consortium iw_domain_name iw_anqp_3gpp_cell_net iw_nai_realm
 	config_add_array iw_anqp_elem iw_venue_name iw_venue_url
@@ -392,25 +463,72 @@ hostapd_common_add_bss_config() {
 	config_add_boolean fils
 	config_add_string fils_dhcp
 
-	config_add_int ocv
-
 	config_add_boolean apup
 	config_add_string apup_peer_ifname_prefix
+
+	config_add_int ocv
+	config_add_array 'sae_groups:list(saelist)'
+	config_add_array 'owe_groups:list(owelist)'
+
+	config_add_int dpp
+	config_add_string dpp_csign dpp_connector dpp_netaccesskey dpp_ppkey dpp_connector_sign
+	config_add_int dpp_configurator_connectivity
+	config_add_int ssid_protection
+
+	config_add_int rsn_overriding
+	config_add_int rsn_override_mfp
+	config_add_string rsn_override_key_mgmt rsn_override_pairwise
+
+	config_add_int rsn_override_mfp_2
+	config_add_string rsn_override_key_mgmt_2 rsn_override_pairwise_2
+	config_add_string vht_mcs_nss_set ht_mcs_nss_set
+# WMM AC params
+	config_add_int \
+		wmm_ac_be_aifs wmm_ac_be_cwmin wmm_ac_be_cwmax \
+		wmm_ac_be_txop_limit wmm_ac_be_acm \
+		wmm_ac_bk_aifs wmm_ac_bk_cwmin wmm_ac_bk_cwmax \
+		wmm_ac_bk_txop_limit wmm_ac_bk_acm \
+		wmm_ac_vi_aifs wmm_ac_vi_cwmin wmm_ac_vi_cwmax \
+		wmm_ac_vi_txop_limit wmm_ac_vi_acm \
+		wmm_ac_vo_aifs wmm_ac_vo_cwmin wmm_ac_vo_cwmax \
+		wmm_ac_vo_txop_limit wmm_ac_vo_acm
+
+	# tx_queue_dataX params + noack for all ACs (0..3)
+	config_add_int \
+		tx_queue_data0_aifs tx_queue_data0_cwmin tx_queue_data0_cwmax \
+		tx_queue_data0_burst tx_queue_data0_acm tx_queue_data0_noack \
+		tx_queue_data1_aifs tx_queue_data1_cwmin tx_queue_data1_cwmax \
+		tx_queue_data1_burst tx_queue_data1_acm tx_queue_data1_noack \
+		tx_queue_data2_aifs tx_queue_data2_cwmin tx_queue_data2_cwmax \
+		tx_queue_data2_burst tx_queue_data2_acm tx_queue_data2_noack \
+		tx_queue_data3_aifs tx_queue_data3_cwmin tx_queue_data3_cwmax \
+		tx_queue_data3_burst tx_queue_data3_acm tx_queue_data3_noack
+
+	config_add_int wps_cred_add_sae
+	config_add_string scan_freq bgscan bgscan_freq
+
+	config_add_int control_frame_prot
+	config_add_int max_cip_padding_delay
+	config_add_int dcs_random_chan_bitmap
+	config_add_int dcs_bw_reduction_ctrl
+	config_add_string smd_id
+	config_add_boolean smd_ptk_mode smd_enabled
+	config_add_array security_profiles
 }
 
 hostapd_set_vlan_file() {
 	local ifname="$1"
 	local vlan="$2"
 	json_get_vars name vid
-	echo "${vid} ${ifname}-${name}" >> /var/run/hostapd-${ifname}.vlan
+	echo "${vid} ${ifname}-${name}" >> /var/run/hostapd-"${ifname}".vlan
 	wireless_add_vlan "${vlan}" "${ifname}-${name}"
 }
 
 hostapd_set_vlan() {
 	local ifname="$1"
 
-	rm -f /var/run/hostapd-${ifname}.vlan
-	for_each_vlan hostapd_set_vlan_file ${ifname}
+	rm -f /var/run/hostapd-"${ifname}".vlan
+	for_each_vlan hostapd_set_vlan_file "${ifname}"
 }
 
 hostapd_set_psk_file() {
@@ -421,41 +539,14 @@ hostapd_set_psk_file() {
 	json_get_vars mac vid key
 	set_default mac "00:00:00:00:00:00"
 	[ -n "$vid" ] && vlan_id="vlanid=$vid "
-	echo "${vlan_id} ${mac} ${key}" >> /var/run/hostapd-${ifname}.psk
+	echo "${vlan_id} ${mac} ${key}" >> /var/run/hostapd-"${ifname}".psk
 }
 
 hostapd_set_psk() {
 	local ifname="$1"
 
-	rm -f /var/run/hostapd-${ifname}.psk
-	case "$auth_type" in
-		psk|psk-sae) ;;
-		*) return ;;
-	esac
-	for_each_station hostapd_set_psk_file ${ifname}
-}
-
-hostapd_set_sae_file() {
-	local ifname="$1"
-	local vlan="$2"
-	local vlan_id=""
-
-	json_get_vars mac vid key
-	set_default mac "ff:ff:ff:ff:ff:ff"
-	[ -n "$mac" ] && mac="|mac=$mac"
-	[ -n "$vid" ] && vlan_id="|vlanid=$vid"
-	printf '%s%s%s\n' "${key}" "${mac}" "${vlan_id}" >> /var/run/hostapd-${ifname}.sae
-}
-
-hostapd_set_sae() {
-	local ifname="$1"
-
-	rm -f /var/run/hostapd-${ifname}.sae
-	case "$auth_type" in
-		sae|psk-sae) ;;
-		*) return ;;
-	esac
-	for_each_station hostapd_set_sae_file ${ifname}
+	rm -f /var/run/hostapd-"${ifname}".psk
+	for_each_station hostapd_set_psk_file "${ifname}"
 }
 
 append_iw_roaming_consortium() {
@@ -474,7 +565,7 @@ append_iw_anqp_3gpp_cell_net() {
 	if [ -z "$iw_anqp_3gpp_cell_net_conf" ]; then
 		iw_anqp_3gpp_cell_net_conf="$1"
 	else
-		iw_anqp_3gpp_cell_net_conf="$iw_anqp_3gpp_cell_net_conf;$1"
+		iw_anqp_3gpp_cell_net_conf="$iw_anqp_3gpp_cell_net_conf:$1"
 	fi
 }
 
@@ -593,6 +684,7 @@ hostapd_set_bss_options() {
 	wireless_vif_parse_encryption
 
 	local bss_conf bss_md5sum ft_key
+	local action_policy_var action_policy_val
 	local wep_rekey wpa_group_rekey wpa_pair_rekey wpa_master_rekey wpa_key_mgmt
 
 	json_get_vars \
@@ -604,16 +696,49 @@ hostapd_set_bss_options() {
 		macfilter ssid utf8_ssid wmm uapsd hidden short_preamble rsn_preauth \
 		iapp_interface eapol_version dynamic_vlan ieee80211w nasid \
 		acct_secret acct_port acct_interval \
-		bss_load_update_period chan_util_avg_period sae_require_mfp sae_pwe \
-		multi_ap multi_ap_backhaul_ssid multi_ap_backhaul_key skip_inactivity_poll \
+		bss_load_update_period chan_util_avg_period sae_require_mfp sae_pwe external_plugin_enable plugin_eap_offload externally_triggered_m3 \
+		plugin_eapol_key_offload external_pmk_cache \
+		external_plugin_auth_policy external_plugin_remote_auth_policy external_plugin_deauth_policy \
+		external_plugin_assoc_policy external_plugin_disassoc_policy \
+		$hostapd_if_action_policy_uci_vars \
+		multi_ap multi_ap_vlanid multi_ap_backhaul_ssid multi_ap_backhaul_key skip_inactivity_poll \
 		ppsk airtime_bss_weight airtime_bss_limit airtime_sta_weight \
 		multicast_to_unicast_all proxy_arp per_sta_vif \
 		eap_server eap_user_file ca_cert server_cert private_key private_key_passwd server_id radius_server_clients radius_server_auth_port \
-		vendor_elements fils ocv apup
+		vendor_elements fils ocv apup dpp ssid_protection \
+		rsn_override_key_mgmt rsn_override_pairwise rsn_override_mfp \
+		rsn_override_key_mgmt_2 rsn_override_pairwise_2 rsn_override_mfp_2 \
+		beacon_rate probe_resp_rate oce vht_mcs_nss_set ht_mcs_nss_set he_6ghz_min_rate \
+		oce_tx_power oce_dl_availcap oce_ul_availcap \
+		oce_ess_report oce_ess_edge oce_ess_rssi_threshold oce_ip_subnet_id \
+		wmm_ac_be_aifs wmm_ac_be_cwmin wmm_ac_be_cwmax \
+		wmm_ac_be_txop_limit wmm_ac_be_acm \
+		wmm_ac_bk_aifs wmm_ac_bk_cwmin wmm_ac_bk_cwmax \
+		wmm_ac_bk_txop_limit wmm_ac_bk_acm \
+		wmm_ac_vi_aifs wmm_ac_vi_cwmin wmm_ac_vi_cwmax \
+		wmm_ac_vi_txop_limit wmm_ac_vi_acm \
+		wmm_ac_vo_aifs wmm_ac_vo_cwmin wmm_ac_vo_cwmax \
+		wmm_ac_vo_txop_limit wmm_ac_vo_acm \
+		tx_queue_data0_aifs tx_queue_data0_cwmin tx_queue_data0_cwmax \
+		tx_queue_data0_burst tx_queue_data0_acm tx_queue_data0_noack \
+		tx_queue_data1_aifs tx_queue_data1_cwmin tx_queue_data1_cwmax \
+		tx_queue_data1_burst tx_queue_data1_acm tx_queue_data1_noack \
+		tx_queue_data2_aifs tx_queue_data2_cwmin tx_queue_data2_cwmax \
+		tx_queue_data2_burst tx_queue_data2_acm tx_queue_data2_noack \
+		tx_queue_data3_aifs tx_queue_data3_cwmin tx_queue_data3_cwmax \
+		tx_queue_data3_burst tx_queue_data3_acm tx_queue_data3_noack \
+		control_frame_prot max_cip_padding_delay \
+		rssi_reject_assoc_rssi rssi_reject_assoc_timeout rssi_deauth_grace_samples \
+		dcs_random_chan_bitmap dcs_bw_reduction_ctrl
+
+
+	json_get_values sae_groups sae_groups
+	json_get_values owe_groups owe_groups
+	json_get_values security_profiles security_profiles
 
 	set_default fils 0
 	set_default isolate 0
-	set_default maxassoc 0
+	set_default maxassoc 512
 	set_default max_inactivity 0
 	set_default short_preamble 1
 	set_default disassoc_low_ack 1
@@ -634,10 +759,15 @@ hostapd_set_bss_options() {
 	set_default airtime_bss_limit 0
 	set_default eap_server 0
 	set_default apup 0
+	set_default he_6ghz_min_rate 0
 
 	/usr/sbin/hostapd -vfils || fils=0
 
 	append bss_conf "ctrl_interface=/var/run/hostapd"
+
+	[ -n "$dcs_random_chan_bitmap" ] && append bss_conf "dcs_random_chan_bitmap=$dcs_random_chan_bitmap" "$N"
+	[ -n "$dcs_bw_reduction_ctrl" ] && append bss_conf "dcs_bw_reduction_ctrl=$dcs_bw_reduction_ctrl" "$N"
+
 	if [ "$isolate" -gt 0 ]; then
 		append bss_conf "ap_isolate=$isolate" "$N"
 	fi
@@ -652,7 +782,11 @@ hostapd_set_bss_options() {
 	[ "$airtime_bss_limit" -gt 0 ] && append bss_conf "airtime_bss_limit=$airtime_bss_limit" "$N"
 	json_for_each_item append_airtime_sta_weight airtime_sta_weight
 
-	append bss_conf "bss_load_update_period=$bss_load_update_period" "$N"
+	[ -n "$rssi_reject_assoc_rssi" ] && append bss_conf "rssi_reject_assoc_rssi=$rssi_reject_assoc_rssi" "$N"
+	[ -n "$rssi_reject_assoc_timeout" ] && append bss_conf "rssi_reject_assoc_timeout=$rssi_reject_assoc_timeout" "$N"
+	[ -n "$rssi_deauth_grace_samples" ] && append bss_conf "rssi_deauth_grace_samples=$rssi_deauth_grace_samples" "$N"
+
+	#[ -n "$bss_load_update_period" ] && append bss_conf "bss_load_update_period=$bss_load_update_period" "$N"
 	append bss_conf "chan_util_avg_period=$chan_util_avg_period" "$N"
 	append bss_conf "disassoc_low_ack=$disassoc_low_ack" "$N"
 	append bss_conf "skip_inactivity_poll=$skip_inactivity_poll" "$N"
@@ -662,7 +796,48 @@ hostapd_set_bss_options() {
 	append bss_conf "uapsd_advertisement_enabled=$uapsd" "$N"
 	append bss_conf "utf8_ssid=$utf8_ssid" "$N"
 	append bss_conf "multi_ap=$multi_ap" "$N"
+	[ "$multi_ap_vlanid" -gt 0 -a "$multi_ap_vlanid" -le 4094 ] && append bss_conf "multi_ap_vlanid=$multi_ap_vlanid" "$N"
 	[ -n "$vendor_elements" ] && append bss_conf "vendor_elements=$vendor_elements" "$N"
+	[ "$band" = "6g" ] && [ "$he_6ghz_min_rate" -gt 0 ] && append bss_conf "he_6ghz_min_rate=$he_6ghz_min_rate" "$N"
+
+	[ -n "$oce" ] && {
+		# Set oce=4 to enable OCE_AP
+		append bss_conf "oce=4" "$N"
+
+		# Set default Beacon and Probe Resp Rate for 2.4 GHz band as per OCE spec 2.0
+		if [ "$band" = "2g" ]; then
+			[ -z "$beacon_rate" ] && append bss_conf "beacon_rate=55" "$N"
+			[ -z "$probe_resp_rate" ] && append bss_conf "probe_resp_rate=55" "$N"
+		fi
+
+		[ -n "$oce_tx_power" ] && append bss_conf "oce_tx_power=$oce_tx_power" "$N"
+		[ -n "$oce_dl_availcap" ] && append bss_conf "oce_dl_availcap=$oce_dl_availcap" "$N"
+		[ -n "$oce_ul_availcap" ] && append bss_conf "oce_ul_availcap=$oce_ul_availcap" "$N"
+		[ "$oce_ess_report" -gt 0 ] && append bss_conf "oce_ess_report=$oce_ess_report" "$N"
+		[ -n "$oce_ess_edge" ] && append bss_conf "oce_ess_edge=$oce_ess_edge" "$N"
+		[ -n "$oce_ess_rssi_threshold" ] && append bss_conf "oce_ess_rssi_threshold=$oce_ess_rssi_threshold" "$N"
+		[ -n "$oce_ip_subnet_id" ] && append bss_conf "oce_ip_subnet_id=$oce_ip_subnet_id" "$N"
+	}
+
+	[ -n "$beacon_rate" ] && append bss_conf "beacon_rate=$beacon_rate" "$N"
+
+	[ -n "$probe_resp_rate" ] && append bss_conf "probe_resp_rate=$probe_resp_rate" "$N"
+
+	[ -n "$vht_mcs_nss_set" ] && append bss_conf "vht_mcs_nss_set=$vht_mcs_nss_set" "$N"
+	[ -n "$ht_mcs_nss_set" ] && append bss_conf "ht_mcs_nss_set=$ht_mcs_nss_set" "$N"
+
+	# Per-VAP supported/basic rates (string or array)
+	# Supported rates (array or string)
+	local supported_rates_list
+	json_get_values supported_rates_list supported_rates
+	[ -z "$supported_rates_list" ] && json_get_var supported_rates_list supported_rates
+	[ -n "$supported_rates_list" ] && append bss_conf "supported_rates=$supported_rates_list" "$N"
+	
+	# Basic rates (array or string)
+	local basic_rates_list
+	json_get_values basic_rates_list basic_rates
+	[ -z "$basic_rates_list" ] && json_get_var basic_rates_list basic_rates
+	[ -n "$basic_rates_list" ] && append bss_conf "basic_rates=$basic_rates_list" "$N"
 
 	[ "$tdls_prohibit" -gt 0 ] && append bss_conf "tdls_prohibit=$tdls_prohibit" "$N"
 
@@ -673,6 +848,7 @@ hostapd_set_bss_options() {
 		[ -n "$wpa_strict_rekey" ] && append bss_conf "wpa_strict_rekey=$wpa_strict_rekey" "$N"
 	}
 
+	set_default nasid "${macaddr//\:}"
 	[ -n "$nasid" ] && append bss_conf "nas_identifier=$nasid" "$N"
 
 	[ -n "$acct_interval" ] && \
@@ -683,19 +859,68 @@ hostapd_set_bss_options() {
 	[ -n "$ocv" ] && append bss_conf "ocv=$ocv" "$N"
 
 	case "$auth_type" in
-		sae|owe|eap2|eap192)
+		sae|owe|eap2|eap192|eap-eap192)
 			set_default ieee80211w 2
 			set_default sae_require_mfp 1
-			[ "$ppsk" -eq 0 ] && set_default sae_pwe 2
+			set_default sae_pwe 2
 		;;
-		psk-sae|eap-eap2)
+		psk-sae-sae_ext_key|psk-sae|eap-eap2)
 			set_default ieee80211w 1
 			set_default sae_require_mfp 1
-			[ "$ppsk" -eq 0 ] && set_default sae_pwe 2
+			set_default sae_pwe 2
+		;;
+		ft-sae-ext-key|sae-ext-key|sae-sae_ext_key)
+			set_default ieee80211w 2
+			if [ "$band" = "6g" ]; then
+				set_default sae_pwe 1
+			else
+				set_default sae_pwe 2
+			fi
 		;;
 	esac
+
+	#rsn override used for sae encryption only
+	[ -n "$rsn_override_key_mgmt" ] && {
+		set_default sae_pwe 2
+		set_default rsn_override_mfp 1
+		set_default rsn_override_pairwise CCMP
+
+		append bss_conf "rsn_override_key_mgmt=$rsn_override_key_mgmt" "$N"
+		append bss_conf "rsn_override_pairwise=$rsn_override_pairwise" "$N"
+		append bss_conf "rsn_override_mfp=$rsn_override_mfp" "$N"
+	}
+
+	#rsn override 2 used for sae-ext-key and ft-sae-ext-key
+	[ -n "$rsn_override_key_mgmt_2" ] && {
+		set_default sae_pwe 2
+		set_default rsn_override_mfp_2 2
+		set_default rsn_override_pairwise_2 GCMP
+
+		append bss_conf "rsn_override_key_mgmt_2=$rsn_override_key_mgmt_2" "$N"
+		append bss_conf "rsn_override_pairwise_2=$rsn_override_pairwise_2" "$N"
+		append bss_conf "rsn_override_mfp_2=$rsn_override_mfp_2" "$N"
+	}
+
 	[ -n "$sae_require_mfp" ] && append bss_conf "sae_require_mfp=$sae_require_mfp" "$N"
 	[ -n "$sae_pwe" ] && append bss_conf "sae_pwe=$sae_pwe" "$N"
+	[ -n "$external_plugin_enable" ] && append bss_conf "external_plugin_enable=$external_plugin_enable" "$N"
+	[ -n "$plugin_eap_offload" ] && append bss_conf "plugin_eap_offload=$plugin_eap_offload" "$N"
+	[ -n "$externally_triggered_m3" ] && append bss_conf "externally_triggered_m3=$externally_triggered_m3" "$N"
+	[ -n "$plugin_eapol_key_offload" ] && append bss_conf "plugin_eapol_key_offload=$plugin_eapol_key_offload" "$N"
+	[ -n "$external_pmk_cache" ] && append bss_conf "external_pmk_cache=$external_pmk_cache" "$N"
+	[ -n "$external_plugin_auth_policy" ] && append bss_conf "external_plugin_auth_policy=$external_plugin_auth_policy" "$N"
+	[ -n "$external_plugin_remote_auth_policy" ] && append bss_conf "external_plugin_remote_auth_policy=$external_plugin_remote_auth_policy" "$N"
+	[ -n "$external_plugin_assoc_policy" ] && append bss_conf "external_plugin_assoc_policy=$external_plugin_assoc_policy" "$N"
+	[ -n "$external_plugin_disassoc_policy" ] && append bss_conf "external_plugin_disassoc_policy=$external_plugin_disassoc_policy" "$N"
+	[ -n "$external_plugin_deauth_policy" ] && append bss_conf "external_plugin_deauth_policy=$external_plugin_deauth_policy" "$N"
+	for action_policy_var in $hostapd_if_action_policy_uci_vars; do
+		eval "action_policy_val=\"\${$action_policy_var}\""
+		[ -n "$action_policy_val" ] && append bss_conf "${action_policy_var}=$action_policy_val" "$N"
+	done
+	[ -n "$sae_groups" ] && append bss_conf "sae_groups=$sae_groups" "$N"
+	if [ "$auth_type" = "owe" ]; then
+		[ -n "$owe_groups" ] && append bss_conf "owe_groups=$owe_groups" "$N"
+	fi
 
 	local vlan_possible=""
 
@@ -712,9 +937,9 @@ hostapd_set_bss_options() {
 			# with WPS enabled, we got to be in unconfigured state.
 			wps_not_configured=1
 		;;
-		psk|sae|psk-sae)
-			json_get_vars key wpa_psk_file sae_password_file
-			if [ "$ppsk" -ne 0 ]; then
+		psk|*sae*)
+			json_get_vars key wpa_psk_file
+			if [ "$auth_type" = "psk" ] && [ "$ppsk" -ne 0 ] ; then
 				json_get_vars auth_secret auth_port
 				set_default auth_port 1812
 				json_for_each_item append_auth_server auth_server
@@ -724,27 +949,21 @@ hostapd_set_bss_options() {
 				append bss_conf "wpa_psk=$key" "$N"
 			elif [ ${#key} -ge 8 ] && [ ${#key} -le 63 ]; then
 				append bss_conf "wpa_passphrase=$key" "$N"
-			elif [ -n "$key" ]; then
+			elif [ -n "$key" ] || [ -z "$wpa_psk_file" ]; then
 				wireless_setup_vif_failed INVALID_WPA_PSK
 				return 1
 			fi
-			[ -z "$wpa_psk_file" ] && set_default wpa_psk_file /var/run/hostapd-$ifname.psk
-			[ -n "$wpa_psk_file" ] && [ "$auth_type" = "psk" -o "$auth_type" = "psk-sae" ] && {
+			[ -n "$wpa_psk_file" ] && {
 				[ -e "$wpa_psk_file" ] || touch "$wpa_psk_file"
 				append bss_conf "wpa_psk_file=$wpa_psk_file" "$N"
 			}
-			[ -z "$sae_password_file" ] && set_default sae_password_file /var/run/hostapd-$ifname.sae
-			[ -n "$sae_password_file" ] && [ "$auth_type" = "sae" -o "$auth_type" = "psk-sae" ] && {
-				[ -e "$sae_password_file" ] || touch "$sae_password_file"
-				append bss_conf "sae_password_file=$sae_password_file" "$N"
-			}
-			[ "$eapol_version" -ge "1" -a "$eapol_version" -le "2" ] && append bss_conf "eapol_version=$eapol_version" "$N"
+			([ "$eapol_version" -ge "1" ] && [ "$eapol_version" -le "2" ]) && append bss_conf "eapol_version=$eapol_version" "$N"
 
 			set_default dynamic_vlan 0
 			vlan_possible=1
 			wps_possible=1
 		;;
-		eap|eap2|eap-eap2|eap192)
+		eap|eap2|eap-eap2|eap192|eap-eap192)
 			json_get_vars \
 				auth_server auth_secret auth_port \
 				dae_client dae_secret dae_port \
@@ -781,7 +1000,7 @@ hostapd_set_bss_options() {
 						[ -n "$fils_dhcp" ] && break
 					done
 
-					[ -z "$fils_dhcp" -a -n "$network_bridge" -a -n "$network_ifname" ] && \
+					([ -z "$fils_dhcp" ] && [ -n "$network_bridge" ] && [ -n "$network_ifname" ]) && \
 						fils_dhcp="$(udhcpc -B -n -q -s /lib/netifd/dhcp-get-server.sh -t 1 -i "$network_ifname" 2>/dev/null)"
 				}
 				[ -n "$fils_dhcp" ] && append bss_conf "dhcp_server=$fils_dhcp" "$N"
@@ -795,7 +1014,7 @@ hostapd_set_bss_options() {
 			[ "$request_cui" -gt 0 ] && append bss_conf "radius_request_cui=$request_cui" "$N"
 			[ -n "$eap_reauth_period" ] && append bss_conf "eap_reauth_period=$eap_reauth_period" "$N"
 
-			[ -n "$dae_client" -a -n "$dae_secret" ] && {
+			([ -n "$dae_client" ] && [ -n "$dae_secret" ]) && {
 				append bss_conf "radius_das_port=$dae_port" "$N"
 				append bss_conf "radius_das_client=$dae_client $dae_secret" "$N"
 			}
@@ -811,7 +1030,7 @@ hostapd_set_bss_options() {
 			append bss_conf "eapol_key_index_workaround=1" "$N"
 			append bss_conf "ieee8021x=1" "$N"
 
-			[ "$eapol_version" -ge "1" -a "$eapol_version" -le "2" ] && append bss_conf "eapol_version=$eapol_version" "$N"
+			([ "$eapol_version" -ge "1" ] && [ "$eapol_version" -le "2" ]) && append bss_conf "eapol_version=$eapol_version" "$N"
 		;;
 		wep)
 			local wep_keyidx=0
@@ -823,7 +1042,7 @@ hostapd_set_bss_options() {
 	esac
 
 	case "$auth_type" in
-		none|owe|psk|sae|psk-sae|wep)
+		none|owe|psk|*sae*|wep)
 			json_get_vars \
 			auth_server auth_port auth_secret \
 			ownip radius_client_addr
@@ -839,9 +1058,14 @@ hostapd_set_bss_options() {
 		;;
 	esac
 
-	local auth_algs="$((($auth_mode_shared << 1) | $auth_mode_open))"
+	local auth_algs="$(((auth_mode_shared << 1) | auth_mode_open))"
 	append bss_conf "auth_algs=${auth_algs:-1}" "$N"
 	append bss_conf "wpa=$wpa" "$N"
+	if [ "$control_frame_prot" = "1" ]; then
+		if ! echo "$wpa_pairwise" | grep -qw "GCMP-256"; then
+			wpa_pairwise="${wpa_pairwise:+$wpa_pairwise }GCMP-256"
+		fi
+	fi
 	[ -n "$wpa_pairwise" ] && append bss_conf "wpa_pairwise=$wpa_pairwise" "$N"
 
 	set_default wps_pushbutton 0
@@ -855,7 +1079,7 @@ hostapd_set_bss_options() {
 	# WPS not possible on Multi-AP backhaul-only SSID
 	[ "$multi_ap" = 1 ] && wps_possible=
 
-	[ -n "$wps_possible" -a -n "$config_methods" ] && {
+	([ -n "$wps_possible" ] && [ -n "$config_methods" ]) && {
 		set_default ext_registrar 0
 		set_default wps_device_type "6-0050F204-1"
 		set_default wps_device_name "OpenWrt AP"
@@ -901,7 +1125,8 @@ hostapd_set_bss_options() {
 		append bss_conf "iapp_interface=$ifname" "$N"
 	}
 
-	json_get_vars time_advertisement time_zone wnm_sleep_mode wnm_sleep_mode_no_keys bss_transition mbo
+	json_get_vars time_advertisement time_zone wnm_sleep_mode wnm_sleep_mode_no_keys \
+			bss_transition mbo mbo_cell_data_conn_pref
 	set_default bss_transition 0
 	set_default wnm_sleep_mode 0
 	set_default wnm_sleep_mode_no_keys 0
@@ -913,12 +1138,15 @@ hostapd_set_bss_options() {
 		append bss_conf "wnm_sleep_mode=1" "$N"
 		[ "$wnm_sleep_mode_no_keys" -eq "1" ] && append bss_conf "wnm_sleep_mode_no_keys=1" "$N"
 	fi
+	[ "$mbo" -eq "1" ] && bss_transition=1
 	[ "$bss_transition" -eq "1" ] && append bss_conf "bss_transition=1" "$N"
 	[ "$mbo" -eq 1 ] && append bss_conf "mbo=1" "$N"
+	[ "$mbo" -eq 1 ] && [ -n "$mbo_cell_data_conn_pref" ] && append bss_conf "mbo_cell_data_conn_pref=$mbo_cell_data_conn_pref" "$N"
 
-	json_get_vars ieee80211k rrm_neighbor_report rrm_beacon_report rnr
+	json_get_vars ieee80211k rrm_neighbor_report rrm_beacon_report rnr rnr_ie_allowed
 	set_default ieee80211k 0
 	set_default rnr 0
+	set_default rnr_ie_allowed 0
 	if [ "$ieee80211k" -eq "1" ]; then
 		set_default rrm_neighbor_report 1
 		set_default rrm_beacon_report 1
@@ -929,7 +1157,8 @@ hostapd_set_bss_options() {
 
 	[ "$rrm_neighbor_report" -eq "1" ] && append bss_conf "rrm_neighbor_report=1" "$N"
 	[ "$rrm_beacon_report" -eq "1" ] && append bss_conf "rrm_beacon_report=1" "$N"
-	[ "$rnr" -eq "1" ] && append bss_conf "rnr=1" "$N"
+	[ "$rnr" -gt 0 ] && append bss_conf "rnr=$rnr" "$N"
+	[ "$rnr_ie_allowed" -gt 0 ] && append bss_conf "rnr_ie_allowed=$rnr_ie_allowed" "$N"
 
 	json_get_vars ftm_responder stationary_ap lci civic
 	set_default ftm_responder 0
@@ -954,7 +1183,12 @@ hostapd_set_bss_options() {
 		append bss_conf "wpa_disable_eapol_key_retries=$wpa_disable_eapol_key_retries" "$N"
 
 		hostapd_append_wpa_key_mgmt
+		[ "$dpp" -eq "1" ] && append wpa_key_mgmt "DPP"
 		[ -n "$wpa_key_mgmt" ] && append bss_conf "wpa_key_mgmt=$wpa_key_mgmt" "$N"
+		if [ "$group_cipher" != "GCMP-256" ]; then
+			group_cipher="CCMP"
+		fi
+		append bss_conf "group_cipher=$group_cipher" "$N"
 	fi
 
 	if [ "$wpa" -ge "2" ]; then
@@ -966,7 +1200,7 @@ hostapd_set_bss_options() {
 			set_default reassociation_deadline 1000
 
 			case "$auth_type" in
-				psk)
+				psk|sae|psk-sae|psk-sae-sae_ext_key)
 					set_default ft_psk_generate_local 1
 				;;
 				*)
@@ -988,8 +1222,8 @@ hostapd_set_bss_options() {
 				set_default r0_key_lifetime 10000
 				set_default pmk_r1_push 0
 
-				[ -n "$r0kh" -a -n "$r1kh" ] || {
-					if [ -z "$auth_secret" -a -z "$key" ]; then
+				([ -n "$r0kh" ] && [ -n "$r1kh" ]) || {
+					if ([ -z "$auth_secret" ] && [ -z "$key" ]); then
 						wireless_setup_vif_failed FT_KEY_CANT_BE_DERIVED
 						return 1
 					fi
@@ -1012,13 +1246,13 @@ hostapd_set_bss_options() {
 			fi
 		fi
 
-		if [ -n "$network_bridge" -a "$rsn_preauth" = 1 ]; then
+		if ([ -n "$network_bridge" ] && [ "$rsn_preauth" = 1 ]); then
 			set_default auth_cache 1
 			append bss_conf "rsn_preauth=1" "$N"
 			append bss_conf "rsn_preauth_interfaces=$network_bridge" "$N"
 		else
 			case "$auth_type" in
-			sae|psk-sae|owe)
+			*sae*|owe|dpp|eap2)
 				set_default auth_cache 1
 			;;
 			*)
@@ -1028,12 +1262,15 @@ hostapd_set_bss_options() {
 		fi
 
 		append bss_conf "okc=$auth_cache" "$N"
-		[ "$auth_cache" = 0 -a "$fils" = 0 ] && append bss_conf "disable_pmksa_caching=1" "$N"
+		([ "$auth_cache" = 0 ] && [ "$fils" = 0 ]) && append bss_conf "disable_pmksa_caching=1" "$N"
 
 		# RSN -> allow management frame protection
 		case "$ieee80211w" in
 			[012])
 				json_get_vars ieee80211w_mgmt_cipher ieee80211w_max_timeout ieee80211w_retry_timeout
+				if [[ "$auth_type" == "sae" || "$auth_type" == "ft-sae-ext-key" || "$auth_type" == "sae-ext-key" ]]; then
+					ieee80211w=2
+				fi
 				append bss_conf "ieee80211w=$ieee80211w" "$N"
 				[ "$ieee80211w" -gt "0" ] && {
 					if [ "$auth_type" = "eap192" ]; then
@@ -1076,14 +1313,14 @@ hostapd_set_bss_options() {
 			for mac in $maclist; do
 				echo "$mac"
 			done
-			[ -n "$macfile" -a -f "$macfile" ] && cat "$macfile"
+			([ -n "$macfile" ] && [ -f "$macfile" ]) && cat "$macfile"
 		) > "$_macfile"
 	}
 
-	[ -n "$vlan_possible" -a -n "$dynamic_vlan" ] && {
+	([ -n "$vlan_possible" ] && [ -n "$dynamic_vlan" ]) && {
 		json_get_vars vlan_naming vlan_tagged_interface vlan_bridge vlan_file vlan_no_bridge
 		set_default vlan_naming 1
-		[ -z "$vlan_file" ] && set_default vlan_file /var/run/hostapd-$ifname.vlan
+		[ -z "$vlan_file" ] && set_default vlan_file /var/run/hostapd-"$ifname".vlan
 		append bss_conf "dynamic_vlan=$dynamic_vlan" "$N"
 		append bss_conf "vlan_naming=$vlan_naming" "$N"
 		if [ -n "$vlan_bridge" ]; then
@@ -1104,7 +1341,7 @@ hostapd_set_bss_options() {
 	json_get_vars iw_hessid iw_venue_group iw_venue_type iw_network_auth_type
 	json_get_vars iw_roaming_consortium iw_domain_name iw_anqp_3gpp_cell_net iw_nai_realm
 	json_get_vars iw_anqp_elem iw_qos_map_set iw_ipaddr_type_availability iw_gas_address3
-	json_get_vars iw_venue_name iw_venue_url
+	json_get_vars iw_venue_name iw_venue_url iw_bss_priority iw_bss_priority_status
 
 	set_default iw_enabled 0
 	if [ "$iw_enabled" = "1" ]; then
@@ -1153,6 +1390,119 @@ hostapd_set_bss_options() {
 	esac
 	[ -n "$iw_qos_map_set" ] && append bss_conf "qos_map_set=$iw_qos_map_set" "$N"
 
+	set_default iw_bss_priority 0
+	set_default iw_bss_priority_status 0
+
+# WMM AC defaults
+	set_default wmm_ac_be_aifs       3
+	set_default wmm_ac_be_cwmin      4
+	set_default wmm_ac_be_cwmax      10
+	set_default wmm_ac_be_txop_limit 0
+	set_default wmm_ac_be_acm        0
+
+	set_default wmm_ac_bk_aifs       7
+	set_default wmm_ac_bk_cwmin      4
+	set_default wmm_ac_bk_cwmax      10
+	set_default wmm_ac_bk_txop_limit 0
+	set_default wmm_ac_bk_acm        0
+
+	set_default wmm_ac_vi_aifs       2
+	set_default wmm_ac_vi_cwmin      3
+	set_default wmm_ac_vi_cwmax      4
+	set_default wmm_ac_vi_txop_limit 94
+	set_default wmm_ac_vi_acm        0
+
+	set_default wmm_ac_vo_aifs       2
+	set_default wmm_ac_vo_cwmin      2
+	set_default wmm_ac_vo_cwmax      3
+	set_default wmm_ac_vo_txop_limit 47
+	set_default wmm_ac_vo_acm        0
+
+# TX queue defaults (including acm / noack)
+	set_default tx_queue_data0_aifs   1
+	set_default tx_queue_data0_cwmin  3
+	set_default tx_queue_data0_cwmax  7
+	set_default tx_queue_data0_burst  1.5
+	set_default tx_queue_data0_acm    0
+	set_default tx_queue_data0_noack  0
+
+	set_default tx_queue_data1_aifs   1
+	set_default tx_queue_data1_cwmin  7
+	set_default tx_queue_data1_cwmax  15
+	set_default tx_queue_data1_burst  3.0
+	set_default tx_queue_data1_acm    0
+	set_default tx_queue_data1_noack  0
+
+	set_default tx_queue_data2_aifs   3
+	set_default tx_queue_data2_cwmin  15
+	set_default tx_queue_data2_cwmax  63
+	set_default tx_queue_data2_burst  0
+	set_default tx_queue_data2_acm    0
+	set_default tx_queue_data2_noack  0
+
+	set_default tx_queue_data3_aifs   7
+	set_default tx_queue_data3_cwmin  15
+	set_default tx_queue_data3_cwmax  1023
+	set_default tx_queue_data3_burst  0
+	set_default tx_queue_data3_acm    0
+	set_default tx_queue_data3_noack  0
+
+	[ -n "$iw_bss_priority" ] && append bss_conf "bss_priority=$iw_bss_priority" "$N"
+	[ -n "$iw_bss_priority_status" ] && append bss_conf "bss_priority_status=$iw_bss_priority_status" "$N"
+	# WMM per-AC parameters
+	[ -n "$wmm_ac_be_aifs" ]       && append bss_conf "wmm_ac_be_aifs=$wmm_ac_be_aifs" "$N"
+	[ -n "$wmm_ac_be_cwmin" ]      && append bss_conf "wmm_ac_be_cwmin=$wmm_ac_be_cwmin" "$N"
+	[ -n "$wmm_ac_be_cwmax" ]      && append bss_conf "wmm_ac_be_cwmax=$wmm_ac_be_cwmax" "$N"
+	[ -n "$wmm_ac_be_txop_limit" ] && append bss_conf "wmm_ac_be_txop_limit=$wmm_ac_be_txop_limit" "$N"
+	[ -n "$wmm_ac_be_acm" ]        && append bss_conf "wmm_ac_be_acm=$wmm_ac_be_acm" "$N"
+
+	[ -n "$wmm_ac_bk_aifs" ]       && append bss_conf "wmm_ac_bk_aifs=$wmm_ac_bk_aifs" "$N"
+	[ -n "$wmm_ac_bk_cwmin" ]      && append bss_conf "wmm_ac_bk_cwmin=$wmm_ac_bk_cwmin" "$N"
+	[ -n "$wmm_ac_bk_cwmax" ]      && append bss_conf "wmm_ac_bk_cwmax=$wmm_ac_bk_cwmax" "$N"
+	[ -n "$wmm_ac_bk_txop_limit" ] && append bss_conf "wmm_ac_bk_txop_limit=$wmm_ac_bk_txop_limit" "$N"
+	[ -n "$wmm_ac_bk_acm" ]        && append bss_conf "wmm_ac_bk_acm=$wmm_ac_bk_acm" "$N"
+
+	[ -n "$wmm_ac_vi_aifs" ]       && append bss_conf "wmm_ac_vi_aifs=$wmm_ac_vi_aifs" "$N"
+	[ -n "$wmm_ac_vi_cwmin" ]      && append bss_conf "wmm_ac_vi_cwmin=$wmm_ac_vi_cwmin" "$N"
+	[ -n "$wmm_ac_vi_cwmax" ]      && append bss_conf "wmm_ac_vi_cwmax=$wmm_ac_vi_cwmax" "$N"
+	[ -n "$wmm_ac_vi_txop_limit" ] && append bss_conf "wmm_ac_vi_txop_limit=$wmm_ac_vi_txop_limit" "$N"
+	[ -n "$wmm_ac_vi_acm" ]        && append bss_conf "wmm_ac_vi_acm=$wmm_ac_vi_acm" "$N"
+
+	[ -n "$wmm_ac_vo_aifs" ]       && append bss_conf "wmm_ac_vo_aifs=$wmm_ac_vo_aifs" "$N"
+	[ -n "$wmm_ac_vo_cwmin" ]      && append bss_conf "wmm_ac_vo_cwmin=$wmm_ac_vo_cwmin" "$N"
+	[ -n "$wmm_ac_vo_cwmax" ]      && append bss_conf "wmm_ac_vo_cwmax=$wmm_ac_vo_cwmax" "$N"
+	[ -n "$wmm_ac_vo_txop_limit" ] && append bss_conf "wmm_ac_vo_txop_limit=$wmm_ac_vo_txop_limit" "$N"
+	[ -n "$wmm_ac_vo_acm" ]        && append bss_conf "wmm_ac_vo_acm=$wmm_ac_vo_acm" "$N"
+
+	# TX queue parameters for data0..data3 (0..3)
+	[ -n "$tx_queue_data0_aifs" ]       && append bss_conf "tx_queue_data0_aifs=$tx_queue_data0_aifs" "$N"
+	[ -n "$tx_queue_data0_cwmin" ]      && append bss_conf "tx_queue_data0_cwmin=$tx_queue_data0_cwmin" "$N"
+	[ -n "$tx_queue_data0_cwmax" ]      && append bss_conf "tx_queue_data0_cwmax=$tx_queue_data0_cwmax" "$N"
+	[ -n "$tx_queue_data0_burst" ] 	    && append bss_conf "tx_queue_data0_burst=$tx_queue_data0_burst" "$N"
+	[ -n "$tx_queue_data0_acm" ]        && append bss_conf "tx_queue_data0_acm=$tx_queue_data0_acm" "$N"
+	[ -n "$tx_queue_data0_noack" ]      && append bss_conf "tx_queue_data0_noack=$tx_queue_data0_noack" "$N"
+
+	[ -n "$tx_queue_data1_aifs" ]       && append bss_conf "tx_queue_data1_aifs=$tx_queue_data1_aifs" "$N"
+	[ -n "$tx_queue_data1_cwmin" ]      && append bss_conf "tx_queue_data1_cwmin=$tx_queue_data1_cwmin" "$N"
+	[ -n "$tx_queue_data1_cwmax" ]      && append bss_conf "tx_queue_data1_cwmax=$tx_queue_data1_cwmax" "$N"
+	[ -n "$tx_queue_data1_burst" ]	    && append bss_conf "tx_queue_data1_burst=$tx_queue_data1_burst" "$N"
+	[ -n "$tx_queue_data1_acm" ]        && append bss_conf "tx_queue_data1_acm=$tx_queue_data1_acm" "$N"
+	[ -n "$tx_queue_data1_noack" ]      && append bss_conf "tx_queue_data1_noack=$tx_queue_data1_noack" "$N"
+
+	[ -n "$tx_queue_data2_aifs" ]       && append bss_conf "tx_queue_data2_aifs=$tx_queue_data2_aifs" "$N"
+	[ -n "$tx_queue_data2_cwmin" ]      && append bss_conf "tx_queue_data2_cwmin=$tx_queue_data2_cwmin" "$N"
+	[ -n "$tx_queue_data2_cwmax" ]      && append bss_conf "tx_queue_data2_cwmax=$tx_queue_data2_cwmax" "$N"
+	[ -n "$tx_queue_data2_burst" ]      && append bss_conf "tx_queue_data2_burst=$tx_queue_data2_burst" "$N"
+	[ -n "$tx_queue_data2_acm" ]        && append bss_conf "tx_queue_data2_acm=$tx_queue_data2_acm" "$N"
+	[ -n "$tx_queue_data2_noack" ]      && append bss_conf "tx_queue_data2_noack=$tx_queue_data2_noack" "$N"
+
+	[ -n "$tx_queue_data3_aifs" ]       && append bss_conf "tx_queue_data3_aifs=$tx_queue_data3_aifs" "$N"
+	[ -n "$tx_queue_data3_cwmin" ]      && append bss_conf "tx_queue_data3_cwmin=$tx_queue_data3_cwmin" "$N"
+	[ -n "$tx_queue_data3_cwmax" ]      && append bss_conf "tx_queue_data3_cwmax=$tx_queue_data3_cwmax" "$N"
+	[ -n "$tx_queue_data3_burst" ]      && append bss_conf "tx_queue_data3_burst=$tx_queue_data3_burst" "$N"
+	[ -n "$tx_queue_data3_acm" ]        && append bss_conf "tx_queue_data3_acm=$tx_queue_data3_acm" "$N"
+	[ -n "$tx_queue_data3_noack" ]      && append bss_conf "tx_queue_data3_noack=$tx_queue_data3_noack" "$N"
+
 	local hs20 disable_dgaf osen anqp_domain_id hs20_deauth_req_timeout \
 		osu_ssid hs20_wan_metrics hs20_operating_class hs20_t_c_filename hs20_t_c_timestamp \
 		hs20_t_c_server_url
@@ -1161,7 +1511,7 @@ hostapd_set_bss_options() {
 		hs20_t_c_server_url
 
 	set_default hs20 0
-	set_default disable_dgaf $hs20
+	set_default disable_dgaf "$hs20"
 	set_default osen 0
 	set_default anqp_domain_id 0
 	set_default hs20_deauth_req_timeout 60
@@ -1226,6 +1576,29 @@ hostapd_set_bss_options() {
 		append bss_conf "$val" "$N"
 	done
 
+	bss_md5sum="$(echo "$bss_conf" | md5sum | cut -d" " -f1)"
+	append bss_conf "config_id=$bss_md5sum" "$N"
+
+	if [ "$dpp" -eq "1" ]; then
+		json_get_vars \
+			dpp_csign dpp_connector dpp_netaccesskey dpp_ppkey\
+			dpp_connector_sign dpp_configurator_connectivity
+
+		[ -n "$dpp_csign" ] && append bss_conf "dpp_csign=$dpp_csign" "$N"
+		[ -n "$dpp_connector" ] && append bss_conf "dpp_connector=$dpp_connector" "$N"
+		[ -n "$dpp_netaccesskey" ] && append bss_conf "dpp_netaccesskey=$dpp_netaccesskey" "$N"
+		[ -n "$dpp_ppkey" ] && append bss_conf " dpp_ppkey=$dpp_ppkey" "$N"
+		[ -n "$dpp_connector_sign" ] && append bss_conf "dpp_connector_sign=$dpp_connector_sign" "$N"
+		[ -n "$dpp_configurator_connectivity" ] && append bss_conf "dpp_configurator_connectivity=$dpp_configurator_connectivity" "$N"
+	fi
+	[ -n "$ssid_protection" ] && append bss_conf "ssid_protection=$ssid_protection" "$N"
+
+	[ -n "$control_frame_prot" ] && append bss_conf "control_frame_prot=$control_frame_prot" "$N"
+
+	[ -n "$max_cip_padding_delay" ] && append bss_conf "max_cip_padding_delay=$max_cip_padding_delay" "$N"
+
+	[ -n "$security_profiles" ] && append bss_conf "security_profiles=$security_profiles" "$N"
+
 	append "$var" "$bss_conf" "$N"
 	return 0
 }
@@ -1246,13 +1619,13 @@ hostapd_set_log_options() {
 	set_default log_mlme   1
 
 	local log_mask="$(( \
-		($log_80211  << 0) | \
-		($log_8021x  << 1) | \
-		($log_radius << 2) | \
-		($log_wpa    << 3) | \
-		($log_driver << 4) | \
-		($log_iapp   << 5) | \
-		($log_mlme   << 6)   \
+		(log_80211  << 0) | \
+		(log_8021x  << 1) | \
+		(log_radius << 2) | \
+		(log_wpa    << 3) | \
+		(log_driver << 4) | \
+		(log_iapp   << 5) | \
+		(log_mlme   << 6)   \
 	))"
 
 	append "$var" "logger_syslog=$log_mask" "$N"
@@ -1261,6 +1634,30 @@ hostapd_set_log_options() {
 	append "$var" "logger_stdout_level=$log_level" "$N"
 
 	return 0
+}
+
+hostapd_dpp_action() {
+	local ifnames="$1"
+	local iface_name=
+	local current_ifaces=
+	local ifname_iter=
+	local script_started=0
+
+	for iface_name in $ifnames
+	do
+		current_ifaces=$(/usr/sbin/hostapd_cli -i $iface_name interface)
+		for ifname_iter in $current_ifaces
+		do
+			if [[ "$ifname_iter" == *"$iface_name"_link* ]]; then
+				/usr/sbin/hostapd_cli -i "$ifname_iter" -p /var/run/hostapd -a /lib/netifd/dpp-hostapd-event-update -B
+				script_started=1
+			fi
+		done
+
+		if [ $script_started -ne 1 ]; then
+			/usr/sbin/hostapd_cli -i "$iface_name" -p /var/run/hostapd -a /lib/netifd/dpp-hostapd-event-update -B
+		fi
+	done
 }
 
 _wpa_supplicant_common() {
@@ -1290,7 +1687,7 @@ wpa_supplicant_prepare_interface() {
 				fail=1
 			;;
 			sta)
-				[ "$wds" = 1 -o "$multi_ap" = 1 ] || fail=1
+				([ "$wds_ie" ] || [ "$wds" = 1 ] || [ "$multi_ap" = 1 ]) || fail=1
 			;;
 		esac
 
@@ -1319,11 +1716,15 @@ wpa_supplicant_prepare_interface() {
 	else
 		[ -e "$multiap_flag_file" ] && rm "$multiap_flag_file"
 	fi
+	local ctrl_intf_str=
+	[ "$mode" = sta ] && ctrl_intf_str="ctrl_interface=${_rpath}"
+
 	wpa_supplicant_teardown_interface "$ifname"
 	cat > "$_config" <<EOF
 ${scan_list:+freq_list=$scan_list}
 $ap_scan
 $country_str
+$ctrl_intf_str
 EOF
 	return 0
 }
@@ -1336,43 +1737,68 @@ wpa_supplicant_set_fixed_freq() {
 	append network_data "frequency=$freq" "$N$T"
 	case "$htmode" in
 		NOHT) append network_data "disable_ht=1" "$N$T";;
-		HE20|HT20|VHT20) append network_data "disable_ht40=1" "$N$T";;
+		HE20|HT20|VHT20|EHT20) append network_data "disable_ht40=1" "$N$T";;
 		HT40*|VHT40|VHT80|VHT160|HE40|HE80|HE160) append network_data "ht40=1" "$N$T";;
 	esac
 	case "$htmode" in
 		VHT*) append network_data "vht=1" "$N$T";;
 	esac
 	case "$htmode" in
-		HE80|VHT80) append network_data "max_oper_chwidth=1" "$N$T";;
-		HE160|VHT160) append network_data "max_oper_chwidth=2" "$N$T";;
-		HE20|HE40|VHT20|VHT40) append network_data "max_oper_chwidth=0" "$N$T";;
+		HE80|VHT80|EHT80) append network_data "max_oper_chwidth=1" "$N$T";;
+		HE160|VHT160|EHT160)
+			append network_data "max_oper_chwidth=2" "$N$T"
+		;;
+		HE20|HE40|VHT20|VHT40|EHT20|EHT40) append network_data "max_oper_chwidth=0" "$N$T";;
+		EHT320)
+			append network_data "max_oper_chwidth=9" "$N$T"
+		;;
 		*) append network_data "disable_vht=1" "$N$T";;
 	esac
 }
 
 wpa_supplicant_add_network() {
 	local ifname="$1"
-	local freq="$2"
-	local htmode="$3"
-	local noscan="$4"
+
+	if [ "$_w_mode" = "sta" ]; then
+		local athnewind="$2"
+		local rptr_mgr_mode="$3"
+		local channel="$4"
+		local uplink_csa="$5"
+		local CSwOpts="$6"
+	else
+		local freq="$2"
+		local htmode="$3"
+		local noscan="$4"
+		local ru_punct_bitmap=$5
+		local disable_csa_dfs=$6
+	fi
+
+	local disable_40mhz_scan=0
+	local ccfs=0
 
 	_wpa_supplicant_common "$1"
 	wireless_vif_parse_encryption
 
 	json_get_vars \
 		ssid bssid key \
-		mcast_rate \
+		basic_rate mcast_rate \
 		ieee80211w ieee80211r fils ocv \
 		multi_ap \
-		default_disabled
-
-	json_get_values basic_rate_list basic_rate
+		default_disabled dpp \
+		ppe_vp \
+		ssid_protection \
+		scan_freq bgscan bgscan_freq \
+		control_frame_protection \
+		cip_padding_delay \
+		smd_ptk_mode smd_enabled smd_id \
+		wds_ie \
+		allow_3addr_mc
 
 	case "$auth_type" in
-		sae|owe|eap2|eap192)
+		sae*|ft-sae*|owe|eap2|eap192|eap-eap192)
 			set_default ieee80211w 2
 		;;
-		psk-sae)
+		psk-sae|psk-sae-sae_ext_key)
 			set_default ieee80211w 1
 		;;
 	esac
@@ -1382,6 +1808,7 @@ wpa_supplicant_add_network() {
 	set_default default_disabled 0
 
 	local key_mgmt='NONE'
+	local ru_punct_str=${ru_punct_bitmap:+punct_bitmap=$ru_punct_bitmap}
 	local network_data=
 	local T="	"
 
@@ -1398,22 +1825,93 @@ wpa_supplicant_add_network() {
 		[ "$_w_driver" = "nl80211" ] ||	append wpa_key_mgmt "WPA-NONE"
 	}
 
+	[[ "$_w_mode" = "sta" ]] && {
+		[ -n "$freq_list" ] && {
+			freq_list="freq_list=$freq_list"
+		}
+
+		[ -n "$smd_enabled" ] &&  {
+			smd_enabled="smd_enabled=$smd_enabled"
+		}
+
+		[ -n "$smd_id" ] &&  {
+			smd_id="smd_id=$smd_id"
+		}
+
+
+		[ -n "$smd_ptk_mode" ] &&  {
+			smd_ptk_mode="smd_ptk_mode=$smd_ptk_mode"
+		}
+
+		# Append per-network scan/bgscan parameters when provided via UCI
+		json_get_vars scan_freq bgscan_freq bgscan
+		[ -n "$scan_freq" ] && {
+			if echo "$scan_freq" | grep -qE '^[0-9]+([ ][0-9]+)*$'; then
+				append network_data "scan_freq=$scan_freq" "$N$T"
+			else
+				wireless_setup_vif_failed INVALID_SCAN_FREQ
+				return 1
+			fi
+		}
+		[ -n "$bgscan" ] && {
+			if echo "$bgscan" | grep -qE '^[a-z]+:[0-9:-]+$'; then
+				append network_data "bgscan=\"${bgscan}\"" "$N$T"
+			else
+				wireless_setup_vif_failed INVALID_BGSCAN
+				return 1
+			fi
+		}
+		[ -n "$bgscan_freq" ] && {
+			if echo "$bgscan_freq" | grep -qE '^[0-9]+([ ][0-9]+)*$'; then
+				append network_data "bgscan_freq=$bgscan_freq" "$N$T"
+			else
+				wireless_setup_vif_failed INVALID_BGSCAN_FREQ
+				return 1
+			fi
+		}
+		([ -n "$scan_freq" ] || [ -n "$bgscan" ] || [ -n "$bgscan_freq" ]) && append update_config "update_config=1" "$N$T"
+	}
+
 	[ "$_w_mode" = "mesh" ] && {
 		json_get_vars mesh_id mesh_fwding mesh_rssi_threshold encryption
+		beacon_int=
 		[ -n "$mesh_id" ] && ssid="${mesh_id}"
+		[ -n "$noscan" ] && disable_40mhz_scan=$noscan
 
 		append network_data "mode=5" "$N$T"
 		[ -n "$mesh_fwding" ] && append network_data "mesh_fwding=${mesh_fwding}" "$N$T"
 		[ -n "$mesh_rssi_threshold" ] && append network_data "mesh_rssi_threshold=${mesh_rssi_threshold}" "$N$T"
 		[ -n "$freq" ] && wpa_supplicant_set_fixed_freq "$freq" "$htmode"
 		[ "$noscan" = "1" ] && append network_data "noscan=1" "$N$T"
-		[ "$encryption" = "none" -o -z "$encryption" ] || append wpa_key_mgmt "SAE"
+		([ "$encryption" = "none" ] || [ -z "$encryption" ]) || append wpa_key_mgmt "SAE"
 		scan_ssid=""
+
+		[[ "$htmode" == "EHT320" ]] && {
+                        config_ccfs=$7
+                        if [ -n "$config_ccfs" ] && [ "$config_ccfs" -gt 0 ]; then
+                                ccfs=$config_ccfs
+                        fi
+                }
+		[ -n "$disable_csa_dfs" ] && {
+			 disable_csa_dfs="disable_csa_dfs=$disable_csa_dfs"
+		}
+		[ -n "$freq_list" ] && {
+			freq_list="freq_list=$freq_list"
+		}
 	}
 
 	[ "$_w_mode" = "sta" ] && {
-		[ "$multi_ap" = 1 ] && append network_data "multi_ap_backhaul_sta=1" "$N$T"
+		[ "$multi_ap" = 1 ] && {
+			append network_data "multi_ap_backhaul_sta=1" "$N$T"
+			append network_data "enable_4addr_mode=1" "$N$T"
+		}
 		[ "$default_disabled" = 1 ] && append network_data "disabled=1" "$N$T"
+		[ "$wds_ie" = "1" ] && append network_data "wds_ie=1" "$N$T"
+		[ "$allow_3addr_mc" = "1" ] && append network_data "allow_3addr_mc=1" "$N$T"
+
+		[ -n "$CSwOpts" ] && {
+		         CSwOpts="$CSwOpts"
+		}
 	}
 
 	[ -n "$ocv" ] && append network_data "ocv=$ocv" "$N$T"
@@ -1432,13 +1930,14 @@ wpa_supplicant_add_network() {
 		wps)
 			key_mgmt='WPS'
 		;;
-		psk|sae|psk-sae)
+		psk|*sae*)
 			local passphrase
 
 			if [ "$_w_mode" != "mesh" ]; then
 				hostapd_append_wpa_key_mgmt
 			fi
 
+			[[ "$auth_type" == *sae* ]] && set_default saepwe "sae_pwe=2"
 			key_mgmt="$wpa_key_mgmt"
 
 			if [ "$_w_mode" = "mesh" ] || [ "$auth_type" = "sae" ]; then
@@ -1452,14 +1951,14 @@ wpa_supplicant_add_network() {
 			fi
 			append network_data "$passphrase" "$N$T"
 		;;
-		eap|eap2|eap192)
+		eap|eap2|eap192|eap-eap192)
 			hostapd_append_wpa_key_mgmt
 			key_mgmt="$wpa_key_mgmt"
 
 			json_get_vars eap_type identity anonymous_identity ca_cert ca_cert_usesystem
 
 			[ "$fils" -gt 0 ] && append network_data "erp=1" "$N$T"
-			if [ "$ca_cert_usesystem" -eq "1" -a -f "/etc/ssl/certs/ca-certificates.crt" ]; then
+			if ([ "$ca_cert_usesystem" -eq "1" ] && [ -f "/etc/ssl/certs/ca-certificates.crt" ]); then
 				append network_data "ca_cert=\"/etc/ssl/certs/ca-certificates.crt\"" "$N$T"
 			else
 				[ -n "$ca_cert" ] && append network_data "ca_cert=\"$ca_cert\"" "$N$T"
@@ -1508,7 +2007,7 @@ wpa_supplicant_add_network() {
 					set_default auth MSCHAPV2
 
 					if [ "$auth" = "EAP-TLS" ]; then
-						if [ "$ca_cert2_usesystem" -eq "1" -a -f "/etc/ssl/certs/ca-certificates.crt" ]; then
+						if ([ "$ca_cert2_usesystem" -eq "1" ] && [ -f "/etc/ssl/certs/ca-certificates.crt" ]); then
 							append network_data "ca_cert2=\"/etc/ssl/certs/ca-certificates.crt\"" "$N$T"
 						else
 							[ -n "$ca_cert2" ] && append network_data "ca_cert2=\"$ca_cert2\"" "$N$T"
@@ -1597,10 +2096,16 @@ wpa_supplicant_add_network() {
 		;;
 	esac
 
-	[ "$wpa_cipher" = GCMP ] && {
-		append network_data "pairwise=GCMP" "$N$T"
-		append network_data "group=GCMP" "$N$T"
-	}
+	if [ "$control_frame_protection" = "1" ]; then
+		if ! echo "$wpa_cipher" | grep -qw "GCMP-256"; then
+			wpa_cipher="${wpa_cipher:+$wpa_cipher }GCMP-256"
+		fi
+	fi
+	[ -n "$wpa_cipher" ] && append network_data "pairwise=$wpa_cipher" "$N$T"
+	if [ "$group_cipher" != "GCMP-256" ]; then
+		group_cipher="CCMP"
+	fi
+	append network_data "group=$group_cipher" "$N$T"
 
 	[ "$mode" = mesh ] || {
 		case "$wpa" in
@@ -1624,25 +2129,27 @@ wpa_supplicant_add_network() {
 	local bssid_blacklist bssid_whitelist
 	json_get_values bssid_blacklist bssid_blacklist
 	json_get_values bssid_whitelist bssid_whitelist
+	json_get_var sae_pwe sae_pwe
+	json_get_var rsn_overriding rsn_overriding
+	append wps_cred_add_sae "wps_cred_add_sae=1" "$N$T"
+	json_get_var wps_pushbutton wps_pushbutton
+	[ "$wps_pushbutton" -gt 0 ] && append update_config "update_config=1" "$N$T"
+	json_get_var disable_reconfig disable_reconfig
 
 	[ -n "$bssid_blacklist" ] && append network_data "bssid_blacklist=$bssid_blacklist" "$N$T"
 	[ -n "$bssid_whitelist" ] && append network_data "bssid_whitelist=$bssid_whitelist" "$N$T"
 
-	[ -n "$basic_rate_list" ] && {
-		local br rate rate_list=
+	[ -n "$sae_pwe" ] && append saepwe "sae_pwe=$sae_pwe" "$N$T"
+	[ -n "$rsn_overriding" ] && append rsn_override "rsn_overriding=$rsn_overriding" "$N$T"
 
-		if [ "$mode" = mesh ]; then
-			for br in $basic_rate_list; do
-				rate="$(($br / 100))"
-				append rate_list "$rate" " "
-			done
-			[ -n "$rate_list" ] && append network_data "mesh_basic_rates=$rate_list" "$N$T"
-		else
-			for br in $basic_rate_list; do
-				wpa_supplicant_add_rate rate_list "$br"
-			done
-			[ -n "$rate_list" ] && append network_data "rates=$rate_list" "$N$T"
-		fi
+	[ -n "$disable_reconfig" ] && append reconfig "disable_reconfig=$disable_reconfig" "$N$T"
+
+	[ -n "$basic_rate" ] && {
+		local br rate_list=
+		for br in $basic_rate; do
+			wpa_supplicant_add_rate rate_list "$br"
+		done
+		[ -n "$rate_list" ] && append network_data "rates=$rate_list" "$N$T"
 	}
 
 	[ -n "$mcast_rate" ] && {
@@ -1651,15 +2158,72 @@ wpa_supplicant_add_network() {
 		append network_data "mcast_rate=$mc_rate" "$N$T"
 	}
 
+	if [ "${dpp}" -eq 1 ]; then
+		json_get_vars \
+			dpp_csign dpp_connector dpp_netaccesskey dpp_ppkey\
+			dpp_connector_sign
+
+		[ -n "$dpp_csign" ] && append network_data "dpp_csign=$dpp_csign" "$N$T"
+		[ -n "$dpp_connector" ] && append network_data "dpp_connector=\"$dpp_connector\"" "$N$T"
+		[ -n "$dpp_netaccesskey" ] && append network_data "dpp_netaccesskey=$dpp_netaccesskey" "$N$T"
+		[ -n "$dpp_ppkey" ] && append network_data "dpp_ppkey=$dpp_ppkey" "$N$T"
+		[ -n "$dpp_connector_sign" ] && append network_data "dpp_connector_sign=$dpp_connector_sign" "$N$T"
+		update_config="update_config=1"
+
+	fi
+	[ -n "$ssid_protection" ] && append network_data "ssid_protection=$ssid_protection" "$N$T"
+
+	[ -n "$control_frame_protection" ] && append network_data "control_frame_protection=$control_frame_protection" "$N$T"
+
+	[ -n "$cip_padding_delay" ] && append network_data "cip_padding_delay=$cip_padding_delay" "$N$T"
+
+	local ppe_vp_type=
+	case "$ppe_vp" in
+		"passive")
+			ppe_vp_type=1
+			;;
+		"active")
+			ppe_vp_type=2
+			;;
+		"ds")
+			ppe_vp_type=3
+			;;
+		*)
+			ppe_vp_type=3
+			;;
+	esac
+
+	if [ "$mode" = "mesh" ] && [ "$ppe_vp_type" -eq 3 ]; then
+		ppe_vp_type=1
+	fi
+
 	if [ "$key_mgmt" = "WPS" ]; then
 		echo "wps_cred_processing=1" >> "$_config"
 	else
 		cat >> "$_config" <<EOF
+$mesh_ctrl_interface
+$user_mpm
+$disable_csa_dfs
+$saepwe
+$rsn_override
+$wps_cred_add_sae
+ppe_vp=$ppe_vp_type
+$freq_list
+$update_config
+ignore_old_scan_res=1
 network={
 	$scan_ssid
 	ssid="$ssid"
 	key_mgmt=$key_mgmt
 	$network_data
+	disable_40mhz_scan=$disable_40mhz_scan
+	$ru_punct_str
+	ccfs=$ccfs
+	$reconfig
+	$freq_list
+	$smd_enabled
+	$smd_id
+	$smd_ptk_mode
 }
 EOF
 	fi

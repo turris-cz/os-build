@@ -1,95 +1,34 @@
-NSS_COMMON:= kmod-qca-nss-dp
+#The NSS packages are included by the networking.mk file from the below path.
+NETWORKING_MK := $(wildcard $(TOPDIR)/qca/feeds/nss/profiles/networking.mk)
+include $(NETWORKING_MK)
 
-NSS_MACSEC:= \
-	kmod-qca-nss-macsec \
-	qca-wpa-supplicant-macsec \
-	qca-hostap-macsec \
-	qca-hapd-supp-macsec
+DEFAULT_PACKAGES += -dnsmasq
 
-QCA_ECM_STANDARD:= kmod-qca-nss-ecm-standard
-QCA_ECM_ENTERPRISE:= kmod-qca-nss-ecm-noload kmod-qca-nss-ecm-wifi-plugin
-QCA_ECM_PREMIUM:= kmod-qca-nss-ecm-premium kmod-qca-nss-ecm-wifi-plugin
-
-NSS_PPE_256:= kmod-qca-nss-ppe \
-	kmod-qca-nss-ppe-vp \
-	kmod-qca-nss-ppe-bridge-mgr \
-	kmod-qca-nss-ppe-pppoe-mgr \
-	kmod-qca-nss-ppe-ds \
-	kmod-qca-nss-ppe-dsa-mgr
-
-NSS_PPE_16M:= kmod-qca-nss-ppe \
-	kmod-qca-nss-ppe-vp \
-	kmod-qca-nss-ppe-bridge-mgr \
-	kmod-qca-nss-ppe-pppoe-mgr \
-	kmod-qca-nss-ppe-lag-mgr \
-	kmod-qca-nss-ppe-dsa-mgr
-
-NSS_PPE:= kmod-qca-nss-ppe \
-	kmod-qca-nss-ppe-vp \
-	kmod-qca-nss-ppe-bridge-mgr \
-	kmod-qca-nss-ppe-pppoe-mgr \
-	kmod-qca-nss-ppe-lag-mgr \
-	kmod-qca-nss-ppe-tunipip6 \
-	kmod-qca-nss-ppe-gretap \
-	kmod-qca-nss-ppe-vxlanmgr \
-	kmod-qca-nss-ppe-mapt \
-	kmod-qca-nss-ppe-rule \
-	kmod-qca-nss-ppe-qdisc \
-	kmod-qca-nss-ppe-ds \
-	kmod-qca-nss-ppe-mirror-test \
-	kmod-qca-nss-ppe-l2tp \
-	kmod-qca-nss-ppe-dsa-mgr
-
-NSS_CRYPTO_MINENT:= kmod-qca-nss-crypto kmod-qca-nss-cfi-cryptoapi -kmod-qca-nss-cfi-ocf kmod-qca-nss-drv-ipsecmgr kmod-qca-nss-drv-ipsecmgr-xfrm -kmod-crypto-ocf -kmod-qca-nss-drv-ipsecmgr-klips
-
-NSS_CLIENTS_STANDARD:= kmod-qca-ovsmgr kmod-qca-nss-dscpstats
-
-NSS_CRYPTO:= kmod-qca-nss-crypto kmod-qca-nss-cfi-cryptoapi \
-        kmod-qca-nss-eip kmod-qca-nss-eip-crypto kmod-qca-nss-eip-ipsec
-
-NSS_NETFN_MINENT:= kmod-qca-nss-netfn-pkt-steer \
-	kmod-qca-nss-netfn-capwap \
-	kmod-qca-nss-netfn-dtls \
-	kmod-qca-nss-netfn-capwapmgr \
-	kmod-qca-nss-flowmgr
-
-NSS_NETFN_TCPST:= nss-tcp-st-cli
+ERP:=kmod-rsrcmgr-netstandby-drv
 
 HW_CRYPTO:= kmod-crypto-qcrypto
 
-NSS_UDP_ST:= kmod-nss-udp-st-drv nss-udp-st
+PON_PKGS:=omci-pon nss-pon-drv
 
-NSS_NSM:= qca-nsm-app
-
-NSS_FLS:= kmod-qca-nss-fls kmod-qca-nss-fls-lite
-
-UDP_CLF:= udp-clf
-
-SAL_QOS:= qca-sal-qos-test qca-sal-rule-test
-
-SWITCH_SSDK_NOHNAT_PKGS:= kmod-qca-ssdk-nohnat qca-ssdk-shell swconfig kmod-qca8k
-QCA_PHY_PKGS:= kmod-qca-nss-phy kmod-qca81xx kmod-qca8084 kmod-aqr-phy kmod-qca8xxx-phc
-
-MACSEC_OPEN_PKGS:= kmod-qca-nss-macsec wpa-supplicant-macsec hostapd-macsec
-
-NSS_L2TP:= kmod-l2tp kmod-l2tp-ip kmod-l2tp-eth
-
-WIFI_OPEN_PKGS:= kmod-ath12k kmod-ath11k wpad-mesh hostapd-utils \
-	control-app-open sigma-dut-open wpa-cli qca-wifi-scripts ath-wifi-scripts cnssdiag myftm kmod-telemetry-agent \
-	athtestcmd-lith-nl
+WIFI_OPEN_PKGS:= kmod-ath12k kmod-ath11k wpad-mesh-openssl hostapd-utils \
+	control-app-open sigma-dut-open wpa-cli qca-wifi-scripts cnssdiag myftm kmod-telemetry-agent \
+	athtestcmd-lith-nl udtool qca-cfg80211tool wifitelemetry qca-acfg \
+	qca-rptr-mgr athstruct-parser extmon
 #	sigma-dut-open wpa-cli qcmbr-netlink iwinfo \
-#	athtestcmd athtestcmd-lith-nl -qca-whc-lbd -qca-whc-init -libhyficommon qca-wifi-scripts -kmod-telemetry-agent
+#	athtestcmd athtestcmd-lith-nl -libhyficommon qca-wifi-scripts -kmod-telemetry-agent
 
-WIFI_OPEN_PKGS_8M:= kmod-ath11k wpad-mesh hostapd-utils \
-	wpa-cli qca-whc-lbd qca-whc-init libhyficommon \
+WIFI_OPEN_PKGS_8M:= kmod-ath11k wpad-mesh-openssl hostapd-utils \
+	wpa-cli libhyficommon \
 	wififw_mount_script
+
+WIFI_OPEN_NSS_PLGN_PKGS:= kmod-qca-wifi-nss-plugins
 
 WIFI_PKGS:=kmod-qca-wifi-unified-profile \
 	qca-hostap qca-hostapd-cli qca-hapd-supp qca-wpa-supplicant \
 	qca-wpa-cli qca-cfg80211tool qca-wifi-scripts \
 	qca-acfg qca-wrapd athtestcmd-lith myftm qca-iface-mgr \
-	qca-wapid qca-lowi athdiag whc-map \
-	qca-spectral qca-icm sigma-dut
+	qca-wapid qca-lowi athdiag \
+	qca-spectral qca-icm sigma-dut qca-hapd-supp-wapi
 
 WIFI_PKGS_MINENT:=kmod-qca-wifi-custc-profile \
 	qca-hostap qca-hostapd-cli qca-hapd-supp qca-wpa-supplicant qca-wifi-scripts \
@@ -103,7 +42,7 @@ WIFI_PKGS_256MB:=kmod-qca-wifi-lowmem-profile \
 	qca-wpa-cli qca-cfg80211tool qca-wifi-scripts \
 	sigma-dut qca-wrapd qca-wapid qca-acfg \
 	qca-iface-mgr qca-icm qca-cfg80211 athdiag qca-cnss-daemon \
-	athtestcmd-lith whc-map myftm
+	athtestcmd-lith myftm
 
 WIFI_PKGS_16M:=kmod-qca-wifi-flash_16mb-profile \
 	qca-hostap qca-hostapd-cli qca-wpa-supplicant \
@@ -111,9 +50,7 @@ WIFI_PKGS_16M:=kmod-qca-wifi-flash_16mb-profile \
 
 WIFI_FW_PKGS:=qca-wifi-wkk-fw-hw1-asic
 
-OPENWRT_STANDARD:= luci openssl-util
-
-WIFI_PLUGINS:=kmod-qca-wifi-plugins
+OPENWRT_STANDARD:= luci lua openssl-util
 
 OPENWRT_BASIC:= wifi-scripts
 
@@ -129,41 +66,10 @@ TEST_TOOLS:=ethtool i2c-tools tcpdump
 UTILS:=file luci-app-samba4 rng-tools profilerd
 
 COREBSP_UTILS:=pm-utils wififw_mount_script qca-thermald qca-qmi-framework \
-	qca-wlanfw-upgrade qti-license-pfm dashboard qti-softsku-license-loader-libs llcc-perfmon-scripts
+	qca-wlanfw-upgrade qti-license-pfm dashboard qti-softsku-license-loader-libs llcc-perfmon-scripts \
+	qca-rfs-tftp kmod-qca-debug-uio
 
 FAILSAFE:= kmod-bootconfig
-DEFAULT_PACKAGES += -dnsmasq
-NETWORKING:=mcproxy -dnsmasq dnsmasq-dhcpv6 bridge ip-bridge ip-full mwan3 \
-	rp-pppoe-relay iptables-mod-extra iputils-tracepath iputils-tracepath6 \
-	luci-app-upnp luci-app-ddns luci-proto-ipv6 \
-	kmod-nf-nathelper-extra kmod-nf-nathelper \
-	kmod-ipt-nathelper-rtsp nftables kmod-nft-netdev \
-	kmod-nft-offload kmod-bonding vxlan kmod-gre6 conntrack
-
-NETWORKING_256MB:=-dnsmasq dnsmasq-dhcpv6 bridge ip-full \
-	rp-pppoe-relay iputils-tracepath iputils-tracepath6
-
-NETWORKING_8MB:=dnsmasq -dnsmasq-dhcpv6 kmod-nf-nathelper-extra kmod-ipt-nathelper-rtsp
-
-NETWORKING_16MB:=-dnsmasq dnsmasq-dhcpv6 kmod-nf-nathelper-extra kmod-ipt-nathelper-rtsp ip \
-	rp-pppoe-relay
-
-NPT66:= kmod-ipt-nat6 iptables-mod-nat-extra
-
-CD_ROUTER:=kmod-ipt-ipopt kmod-bonding kmod-ipt-sctp kmod-ipt-raw kmod-ipt-raw6 lacpd \
-	arptables ds-lite 6rd ddns-scripts xl2tpd \
-	quagga quagga-ripd quagga-zebra quagga-watchquagga quagga-vtysh \
-	kmod-ipv6 ip6tables iptables-mod-ipsec iptables-mod-filter \
-	isc-dhcp-relay-ipv6 rp-pppoe-server ppp-mod-pptp iptables-mod-physdev
-
-CD_ROUTER_256MB:=kmod-ipv6 ddns-scripts rp-pppoe-server
-
-#Disabling below packages for LM256 profile
-#CD_ROUTER_256MB:= -kmod-ipt-ipopt -kmod-ipt-sctp -kmod-ipt-raw -kmod-ipt-raw6 lacpd \
-#	arptables \
-#	-quagga -quagga-ripd -quagga-zebra -quagga-watchquagga -quagga-vtysh \
-#	kmod-ipv6 -ip6tables -iptables-mod-filter \
-#	isc-dhcp-relay-ipv6 -iptables-mod-physdev
 
 BLUETOOTH:=kmod-bluetooth bluez-libs bluez-utils kmod-ath3k
 
@@ -171,36 +77,9 @@ BLUETOPIA:=bluetopia
 
 ZIGBEE:=zigbee_efr32
 
-QOS:=tc-full kmod-sched kmod-sched-core kmod-sched-prio kmod-sched-red \
-	kmod-sched-cake kmod-sched-pie kmod-sched-act-police kmod-sched-act-ipt \
-	kmod-sched-connmark kmod-ifb iptables iptables-mod-filter \
-	iptables-mod-ipopt iptables-mod-conntrack-extra
-
-MAP_PKGS:=map 464xlat tayga
-
-HYFI:=hyfi-map qca-whc-lbd
-
-QCA_MAD:=qca-mad
-
-QCA_EZMESH:=qca-ezmesh qca-ezmesh-ctrl qca-ezmesh-agent qca-ezmesh-alg qca-ezmesh-agentalg
-
-#These packages depend on SWITCH_SSDK_NOHNAT_PKGS
-IGMPSNOOPING_RSTP:=rstp qca-mcs-apps
-#qca-mcs-apps
-
-IPSEC:=kmod-ipsec kmod-ipsec4 kmod-ipsec6
-
 AUDIO:=kmod-sound-soc-ipq alsa
 
-VIDEO:=kmod-qpic_panel_ertft
-
-NSS_USERSPACE_OSS:=ppecfg
-
-NSS_FLOWID:=ifli
-
-NSS_FLS:=kmod-qca-nss-fls kmod-qca-nss-fls-lite
-
-KPI:=iperf sysstat
+KPI:=sysstat
 
 CNSS_DIAG:=cnssdiag
 
@@ -210,24 +89,9 @@ FTM:=ftm diag
 
 QMSCT_CLIENT:=qmsct_client
 
-OPENVPN:= -openvpn-easy-rsa openvpn-openssl luci-app-openvpn
-
 MINIDUMP:= minidump
 
 QMI_SAMPLE_APP:=kmod-qmi_sample_client
-
-EMESH_SP:=kmod-emesh-sp
-
-RSRC_MGR:=qca-cfg80211 kmod-rsrcmgr-netstandby-drv qca-rsrcmgr qca-rsrcmgr-secure-libs \
-	  qca-rsrcmgr-pmlo qca-rsrcmgr-detsched qca-rsrcmgr-admctrl qca-rsrcmgr-energy qca-rsrcmgr-ifli \
-	  qca-peripherals-api
-
-DPDK:=dpdk-tools kmod-qca-nss-dpdk-cfgmgr kmod-nss-ppe-uio
-
-EXTRA_NETWORKING:= $(CD_ROUTER) kmod-qca-nss-macsec \
-	$(MACSEC_OPEN_PKGS) $(NSS_CRYPTO) $(NSS_CLIENTS_STANDARD)
-
-STRONGSWAN:=strongswan strongswan-default strongswan-mod-ctr strongswan-mod-gcm strongswan-mod-kdf strongswan-mod-openssl strongswan-mod-uci
 
 DIAG:= common-headers diag
 
@@ -239,21 +103,21 @@ OPENSYNC:=kmod-gre6 strace libzmq-curve mosquitto-ssl libwolfssl protobuf pping 
 	  openvswitch-common openvswitch-libofproto openvswitch-libopenvswitch openvswitch-libovsdb openvswitch-ovsdb openvswitch-vswitchd \
 	  protobuf-lite xtables-legacy libunbound libunwind cJSON libwebsockets-openssl libmosquitto-ssl kmod-nf-tproxy libffi libiw uuidgen opensync-certs
 
+PRPLMESH_DEP_PKGS:=kmod-sched-flower kmod-sched-act-vlan
+
+OPTEE_CLIENT:=optee-client fuseipq-ca
+
 define Profile/QSDK_Premium
 	NAME:=Qualcomm Technologies, Inc SDK Premium Profile
 	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(KPI) $(TEST_TOOLS) $(UTILS) $(COREBSP_UTILS) $(MINIDUMP) \
-		$(STORAGE) $(AUDIO) $(VIDEO) $(FAILSAFE) $(DIAG) $(NPT66) \
-		$(NETWORKING) $(CTRL_APP_DUT) $(FTM) \
-		$(OPENVPN) $(CNSS_DIAG) $(CD_ROUTER) $(MAP_PKGS) \
-		$(QCA_ECM_PREMIUM) $(NSS_PPE) $(NSS_COMMON) -lacpd \
-		$(AQ_PHY) $(NSS_USERSPACE_OSS) \
-		$(NSS_CLIENTS_STANDARD) $(NSS_CRYPTO) kmod-macvlan \
-		$(HW_CRYPTO) $(IPSEC) $(QOS) $(SAL_QOS) $(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) \
-		$(IGMPSNOOPING_RSTP) $(NSS_L2TP) $(NSS_MACSEC) $(NSS_UDP_ST) $(NSS_NSM) $(NSS_FLS) $(UDP_CLF) \
-		$(RSRC_MGR) $(WIFI_PKGS) $(WIFI_FW_PKGS) \
-		$(HYFI) \
-		$(QCA_MAD) $(QCA_EZMESH) $(EMESH_SP) $(WIFI_PLUGINS) \
-		kmod-qca-hyfi-bridge $(NSS_NETFN_TCPST) qsig kmod-noc-dp-drv kmod-llcc_perfmon libunwind
+		$(STORAGE) $(AUDIO) $(FAILSAFE) $(DIAG) \
+		$(CTRL_APP_DUT) $(FTM) \
+		$(CNSS_DIAG) \
+		$(HW_CRYPTO) \
+		$(WIFI_PKGS) $(WIFI_FW_PKGS) \
+		qsig kmod-noc-dp-drv kmod-llcc_perfmon libunwind iperf3 \
+		$(NSS_PREMIUM) $(ERP) kmod-qca-hyfi-bridge \
+		$(OPTEE_CLIENT)
 endef
 #		$(QMSCT_CLIENT)
 
@@ -267,8 +131,7 @@ $(eval $(call Profile,QSDK_Premium))
 define Profile/QSDK_OpenSync
 	NAME:=Qualcomm Technologies, Inc SDK OpenSync Profile
 	$(call Profile,QSDK_Premium)
-	PACKAGES+=$(OPENSYNC) -qca-ezmesh -qca-ezmesh-ctrl -qca-ezmesh-agent \
-		-qca-ezmesh-alg -qca-ezmesh-agentalg
+	PACKAGES+=$(OPENSYNC)
 endef
 
 define Profile/QSDK_OpenSync/Description
@@ -279,17 +142,17 @@ endef
 $(eval $(call Profile,QSDK_OpenSync))
 
 define Profile/QSDK_BigEndian
-        NAME:=Qualcomm Technologies, Inc SDK Big Endian Profile
-        PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(STORAGE) $(AUDIO) $(VIDEO) $(TEST_TOOLS) \
-                $(FAILSAFE) $(DIAG) $(COREBSP_UTILS) $(NSS_PPE) $(NSS_COMMON) \
-                $(QCA_ECM_PREMIUM) $(NETWORKING) $(CD_ROUTER) $(KPI) $(MAP_PKGS) $(CTRL_APP_DUT) \
-                $(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) $(IGMPSNOOPING_RSTP) -lacpd $(CNSS_DIAG) \
-                $(QMSCT_CLIENT) $(FTM) \
-                $(UTILS) $(NSS_CLIENTS_STANDARD) $(NSS_CRYPTO) \
-                $(HW_CRYPTO) $(IPSEC) $(MINIDUMP) $(QOS) $(HYFI) $(NSS_USERSPACE_OSS)\
-                $(QCA_MAD) $(QCA_EZMESH) $(OPENVPN) kmod-macvlan \
-                kmod-qca-hyfi-bridge $(NSS_NSM) $(SAL_QOS) $(WIFI_PKGS) $(NPT66) \
-                $(NSS_FLS) $(UDP_CLF) $(NSS_L2TP) $(EMESH_SP) $(WIFI_FW_PKGS) $(NSS_MACSEC) $(NSS_UDP_ST)
+	NAME:=Qualcomm Technologies, Inc SDK Big Endian Profile
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(STORAGE) $(TEST_TOOLS) \
+		$(FAILSAFE) $(DIAG) $(COREBSP_UTILS) \
+		$(KPI) $(CTRL_APP_DUT) \
+		$(CNSS_DIAG) \
+		$(QMSCT_CLIENT) $(FTM) \
+		$(UTILS) \
+		$(HW_CRYPTO) $(MINIDUMP) \
+		$(WIFI_PKGS) \
+		$(WIFI_FW_PKGS) kmod-qca-hyfi-bridge \
+		$(NSS_BIGENDIAN)
 endef
 
 define Profile/QSDK_BigEndian/Description
@@ -301,16 +164,15 @@ $(eval $(call Profile,QSDK_BigEndian))
 
 define Profile/QSDK_Dpdk
 	NAME:=Qualcomm Technologies, Inc SDK Dpdk Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(STORAGE) $(AUDIO) $(VIDEO) $(TEST_TOOLS) \
-		$(FAILSAFE) $(DIAG) $(COREBSP_UTILS) $(NSS_PPE) $(NSS_COMMON) $(CNSS_DIAG) \
-		$(QCA_ECM_PREMIUM) $(NETWORKING) $(CD_ROUTER) $(KPI) $(MAP_PKGS) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) $(IGMPSNOOPING_RSTP) -lacpd \
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(STORAGE) $(AUDIO) $(TEST_TOOLS) \
+		$(FAILSAFE) $(DIAG) $(COREBSP_UTILS) $(CNSS_DIAG) \
+		$(KPI) \
 		$(QMSCT_CLIENT) $(FTM) \
-		$(UTILS) $(NSS_CLIENTS_STANDARD) $(NSS_CRYPTO) \
-		$(HW_CRYPTO) $(IPSEC) $(MINIDUMP) $(QOS) $(HYFI) $(NSS_USERSPACE_OSS)\
-		$(QCA_MAD) $(QCA_EZMESH) $(OPENVPN) kmod-macvlan kmod-qca-hyfi-bridge \
-		$(NSS_NSM) $(SAL_QOS) $(RSRC_MGR) $(WIFI_PKGS) $(NPT66) $(CTRL_APP_DUT) \
-		$(NSS_FLS) $(UDP_CLF) $(NSS_L2TP) $(EMESH_SP) $(WIFI_FW_PKGS) $(DPDK)
+		$(UTILS) \
+		$(HW_CRYPTO) $(MINIDUMP) \
+		$(WIFI_PKGS) $(CTRL_APP_DUT) \
+		$(WIFI_FW_PKGS) kmod-qca-hyfi-bridge \
+		$(NSS_DPDK)
 endef
 
 #		$(NSS_UDP_ST) $(NSS_MACSEC)
@@ -324,16 +186,14 @@ $(eval $(call Profile,QSDK_Dpdk))
 
 define Profile/QSDK_Cov
 	NAME:=Qualcomm Technologies, Inc SDK Cov Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(STORAGE) $(AUDIO) $(VIDEO) $(TEST_TOOLS) \
-		$(FAILSAFE) $(DIAG) $(COREBSP_UTILS) $(NSS_PPE) $(NSS_COMMON) \
-		$(QCA_ECM_PREMIUM) $(NETWORKING) $(CD_ROUTER) sysstat $(MAP_PKGS) $(CTRL_APP_DUT) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) $(IGMPSNOOPING_RSTP) -lacpd $(CNSS_DIAG) \
-		$(QMSCT_CLIENT) $(FTM) \
-		$(UTILS) $(NSS_CLIENTS_STANDARD) $(NSS_CRYPTO) \
-		$(HW_CRYPTO) $(IPSEC) $(MINIDUMP) $(QOS) $(HYFI) $(NSS_USERSPACE_OSS)\
-		$(QCA_MAD) $(QCA_EZMESH) $(OPENVPN) kmod-macvlan \
-		kmod-qca-hyfi-bridge $(NSS_NSM) $(SAL_QOS) $(WIFI_PKGS) $(NPT66) \
-		$(NSS_FLS) $(NSS_L2TP) $(EMESH_SP) $(WIFI_FW_PKGS) kmod-hota-driver
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(KPI) $(TEST_TOOLS) $(UTILS) $(COREBSP_UTILS) $(MINIDUMP) \
+		$(STORAGE) $(AUDIO) $(FAILSAFE) $(DIAG) \
+		$(CTRL_APP_DUT) $(FTM) \
+		$(CNSS_DIAG) \
+		$(HW_CRYPTO) \
+		$(WIFI_PKGS) $(WIFI_FW_PKGS) \
+		kmod-hota-driver kmod-qca-hyfi-bridge \
+		$(NSS_COV)
 endef
 
 #		$(NSS_UDP_ST) $(NSS_MACSEC)
@@ -347,17 +207,17 @@ $(eval $(call Profile,QSDK_Cov))
 
 define Profile/QSDK_Open
 	NAME:=Qualcomm Technologies, Inc SDK Open Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(STORAGE) $(TEST_TOOLS) $(AUDIO) $(VIDEO) $(CNSS_DIAG) \
-		$(FAILSAFE) $(DIAG) $(FTM) $(COREBSP_UTILS) $(NSS_PPE) $(NSS_COMMON) $(NSS_USERSPACE_OSS)\
-		$(QCA_ECM_PREMIUM) $(STRONGSWAN) $(NETWORKING) $(CD_ROUTER) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) $(KPI) $(IGMPSNOOPING_RSTP) $(MAP_PKGS) \
-		$(WIFI_OPEN_PKGS) -qca-thermald $(UTILS) $(EXTRA_NETWORKING) \
-		$(USB_ETHERNET) $(NSS_COMMON) $(EMESH_SP) $(NPT66)\
-		$(NSS_NSM) $(SAL_QOS) $(IPSEC) $(MINIDUMP) $(NSS_CRYPTO) $(QOS) -lacpd $(AQ_PHY) $(MACSEC_OPEN_PKGS) \
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(STORAGE) $(TEST_TOOLS) $(AUDIO) $(CNSS_DIAG) \
+		$(FAILSAFE) $(DIAG) $(FTM) $(COREBSP_UTILS) \
+		$(KPI) \
+		$(WIFI_OPEN_PKGS) $(WIFI_OPEN_NSS_PLGN_PKGS) -qca-thermald $(UTILS) \
+		$(USB_ETHERNET) \
+		$(MINIDUMP) $(MACSEC_OPEN_PKGS) \
 		-qca-cnss-daemon qca-wifi-hk-fw-hw1-10.4-asic athdiag qrtr ath11k-fwtest ath11k-qdss \
-		-qapp-store libtirpc cfr_tools kmod-qca-ovsmgr -qca-mcs-apps \
-		$(NSS_FLOWID) $(NSS_FLS) $(UDP_CLF) kmod-macvlan $(NSS_L2TP) wpad-mesh-openssl \
-		$(NSS_UDP_ST) kmod-qca-nss-ecm-wifi-plugin $(EMESH_SP) $(RSRC_MGR) $(NSS_NETFN_TCPST)
+		-qapp-store libtirpc cfr_tools \
+		iperf3 libunwind perf qsig kmod-noc-dp-drv kmod-llcc_perfmon llcc-perfmon-scripts \
+		$(PRPLMESH_DEP_PKGS) \
+		$(NSS_OPEN) $(PON_PKGS)
 endef
 
 #	$(HW_CRYPTO) $(QMI_SAMPLE_APP)
@@ -369,16 +229,58 @@ endef
 
 $(eval $(call Profile,QSDK_Open))
 
+define Profile/QSDK_256Open
+	NAME:=Qualcomm Technologies, Inc SDK 256MB Profile
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_256MB) \
+		$(FAILSAFE) rng-tools -qca-cnss-daemon e2fsprogs losetup \
+		-qapp-store libtirpc cfr_tools \
+		-kmod-usb-dwc3-qcom-internal -kmod-ata-ahci -kmod-ata-core -kmod-scsi-core \
+		-kmod-usb-phy-ipq5018 \
+		-kmod-usb-core -kmod-usb-dwc3-internal -kmod-usb-gadget \
+		$(FTM) $(DIAG) -qca-thermald \
+		-kmod-usb-phy-ipq807x kmod-qca-hyfi-bridge \
+		$(NSS_256) kmod-bonding \
+		$(WIFI_OPEN_PKGS) $(WIFI_FW_PKGS) $(MACSEC_OPEN_PKGS) \
+		$(OPTEE_CLIENT) $(PON_PKGS)
+endef
+
+define Profile/QSDK_256Open/Description
+        QSDK Premium package set configuration.
+        Enables wifi open source packages
+endef
+
+$(eval $(call Profile,QSDK_256Open))
+
+define Profile/QSDK_Sfu
+	NAME:=Qualcomm Technologies, Inc SDK Sfu Profile
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_256MB) \
+		$(FAILSAFE) $(COREBSP_UTILS) \
+		$(KPI)  \
+		$(USB_ETHERNET) rng-tools \
+		$(MINIDUMP) \
+		$(UTILS) \
+		-kmod-usb-dwc3-qcom-internal -kmod-ata-ahci -kmod-ata-core -kmod-scsi-core \
+                -kmod-usb-phy-ipq5018 \
+                -kmod-usb-core -kmod-usb-dwc3-internal -kmod-usb-gadget -kmod-usb-phy-ipq807x \
+		$(NSS_SFU) \
+		$(OPTEE_CLIENT) $(PON_PKGS) $(TEST_TOOLS)
+endef
+
+define Profile/QSDK_Sfu/Description
+        QSDK Open package set configuration.
+        disable all wifi packages
+endef
+
+$(eval $(call Profile,QSDK_Sfu))
+
 define Profile/QSDK_QBuilder
 	NAME:=Qualcomm Technologies, Inc SDK QBuilder Profile
-	PACKAGES:=luci openssl-util kmod-qca-nss-dp kmod-qca-nss-drv -kmod-qca-nss-gmac \
-		-qca-nss-fw2-retail qca-nss-fw-hk-retail qca-nss-fw-cp-retail qca-nss-fw-mp-retail \
-		kmod-qca-ssdk-nohnat qca-ssdk-shell swconfig \
+	PACKAGES:=luci openssl-util \
+		swconfig \
 		kmod-scsi-core kmod-usb-storage kmod-usb-uas kmod-nls-cp437 kmod-nls-iso8859-1 kmod-fs-msdos \
 		kmod-fs-vfat kmod-fs-ntfs ntfs-3g e2fsprogs losetup \
-		kmod-qca-nss-sfe \
-		rstp qca-mcs-apps qca-hostap qca-hostapd-cli qca-wpa-supplicant qca-wpa-cli \
-		qca-spectral qca-wpc sigma-dut ctrl_app_dut qcmbr qca-wrapd qca-wapid qca-acfg whc-map \
+		rstp qca-hostap qca-hostapd-cli qca-wpa-supplicant qca-wpa-cli \
+		qca-spectral qca-wpc sigma-dut ctrl_app_dut qcmbr qca-wrapd qca-wapid qca-acfg \
 		qca-lowi qca-iface-mgr qca-icm qca-cfg80211 athdiag qca-cnss-daemon athtestcmd-lith \
 		qca-wifi-hk-fw-hw1-10.4-asic mcproxy mwan3 \
 		-dnsmasq dnsmasq-dhcpv6 bridge ip-full rp-pppoe-relay iptables-mod-extra \
@@ -387,10 +289,10 @@ define Profile/QSDK_QBuilder
 		luci-app-ddns luci-proto-ipv6 luci-app-multiwan tc kmod-sched \
 		kmod-sched-core kmod-sched-connmark kmod-ifb iptables kmod-pptp \
 		iptables-mod-filter iptables-mod-ipopt iptables-mod-conntrack-extra \
-		qca-nss-fw-eip-hk qca-nss-fw-eip-cp kmod-qca-ovsmgr kmod-qca-nss-dscpstats \
 		file luci-app-samba rng-tools profilerd ethtool i2c-tools tcpdump \
 		pm-utils wififw_mount_script qca-thermald qca-qmi-framework qca-time-services \
-		qca-wlanfw-upgrade dashboard iperf sysstat kmod-bootconfig qca-cfg80211tool
+		qca-wlanfw-upgrade dashboard sysstat kmod-bootconfig qca-cfg80211tool \
+		$(NSS_QBUILDER)
 endef
 
 define Profile/QSDK_QBuilder/Description
@@ -402,15 +304,12 @@ $(eval $(call Profile,QSDK_QBuilder))
 
 define Profile/QSDK_Enterprise
 	NAME:=Qualcomm Technologies, Inc SDK Enterprise Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(NSS_COMMON) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) \
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) \
 		$(WIFI_PKGS) $(WIFI_FW_PKGS) $(STORAGE) $(HW_CRYPTO) \
-		$(IGMPSNOOPING_RSTP) $(NETWORKING) $(QOS) $(UTILS) $(TEST_TOOLS) $(COREBSP_UTILS) \
-		$(QCA_ECM_ENTERPRISE) $(NSS_MACSEC) $(NSS_CRYPTO) \
-		$(IPSEC) $(STRONGSWAN) $(CD_ROUTER) \
-		$(CNSS_DIAG) $(CTRL_APP_DUT) $(FTM) $(QMSCT_CLIENT) -lacpd \
+		$(UTILS) $(TEST_TOOLS) $(COREBSP_UTILS) \
+		$(CNSS_DIAG) $(CTRL_APP_DUT) $(FTM) $(QMSCT_CLIENT) \
 		$(DIAG) $(KPI) $(FAILSAFE) \
-		$(NSS_PPE) $(NSS_USERSPACE_OSS) kmod-qca-nss-drv-mscs $(RSRC_MGR)
+		$(NSS_ENTERPRISE)
 endef
 
 define Profile/QSDK_Enterprise/Description
@@ -422,15 +321,14 @@ $(eval $(call Profile,QSDK_Enterprise))
 
 define Profile/QSDK_MinEnt
 	NAME:=Qualcomm Technologies, Inc SDK MinEnt Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(NSS_COMMON) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) \
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) \
 		$(WIFI_PKGS_MINENT) $(WIFI_FW_PKGS) $(STORAGE) $(HW_CRYPTO) \
-		$(NETWORKING) $(QOS) $(UTILS) $(TEST_TOOLS) $(COREBSP_UTILS) \
-		$(QCA_ECM_ENTERPRISE) $(NSS_MACSEC) $(NSS_CRYPTO_MINENT) \
-		$(IPSEC) $(STRONGSWAN) $(CD_ROUTER) $(CNSS_DIAG) \
-		$(CTRL_APP_DUT) $(FTM) $(QMSCT_CLIENT) -lacpd -kmod-qca-nss-ecm-wifi-plugin \
-		$(DIAG) $(KPI) $(FAILSAFE) $(NSS_PPE) $(NSS_USERSPACE_OSS)\
-		$(RSRC_MGR) $(NSS_NETFN_MINENT)
+		$(UTILS) $(TEST_TOOLS) $(COREBSP_UTILS) \
+		$(CNSS_DIAG) \
+		$(CTRL_APP_DUT) $(FTM) $(QMSCT_CLIENT) \
+		$(DIAG) $(KPI) $(FAILSAFE) \
+		$(NSS_MINENT) \
+		$(OPTEE_CLIENT)
 endef
 
 define Profile/QSDK_MinEnt/Description
@@ -440,21 +338,37 @@ endef
 
 $(eval $(call Profile,QSDK_MinEnt))
 
+define Profile/QSDK_MinEntOpen
+	NAME:=Qualcomm Technologies, Inc SDK MinEnt Open Profile
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) \
+		$(WIFI_OPEN_PKGS) $(WIFI_FW_PKGS) $(STORAGE) $(HW_CRYPTO) \
+		$(UTILS) $(TEST_TOOLS) $(COREBSP_UTILS) \
+		$(CNSS_DIAG) $(FTM) -qca-cnss-daemon \
+		$(DIAG) $(KPI) $(FAILSAFE)  \
+		$(NSS_MINENT_OPEN)
+endef
+
+define Profile/QSDK_MinEntOpen/Description
+	QSDK MinEnt package set configuration.
+	Enables qca-wifi 11.0 packages
+endef
+
+$(eval $(call Profile,QSDK_MinEntOpen))
+
 define Profile/QSDK_256
 	NAME:=Qualcomm Technologies, Inc SDK 256MB Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_256MB) $(NSS_COMMON) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) $(FTM) $(DIAG) \
-		$(WIFI_PKGS_256MB) $(WIFI_FW_PKGS) $(CD_ROUTER_256MB) $(NSS_PPE_256) \
-		$(FAILSAFE) \
-		$(NETWORKING_256MB) iperf rng-tools \
-		$(QCA_ECM_STANDARD) $(WIFI_PLUGINS) \
-		-lacpd $(CTRL_APP_DUT) $(QMSCT_CLIENT) $(HYFI) $(QCA_EZMESH) \
-		$(IGMPSNOOPING_RSTP) $(EMESH_SP) $(SAL_QOS) $(UDP_CLF) kmod-qca-nss-fls-lite e2fsprogs losetup kmod-qca-nss-ecm-wifi-plugin \
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_256MB) \
+		$(FTM) $(DIAG) \
+		$(WIFI_PKGS_256MB) $(WIFI_FW_PKGS) \
+		$(FAILSAFE) $(ERP) \
+		rng-tools \
+		$(CTRL_APP_DUT) $(QMSCT_CLIENT) \
+		e2fsprogs losetup \
 		-kmod-usb-dwc3-qcom-internal -kmod-ata-ahci -kmod-ata-core -kmod-scsi-core \
 		-kmod-usb-phy-ipq5018 \
 		-kmod-usb-core -kmod-usb-dwc3-internal -kmod-usb-gadget \
-		-kmod-usb-phy-ipq807x
-
+		-kmod-usb-phy-ipq807x kmod-vxlan kmod-qca-hyfi-bridge \
+		$(NSS_256)
 endef
 
 # $(CNSS_DIAG)
@@ -470,16 +384,15 @@ $(eval $(call Profile,QSDK_256))
 
 define Profile/QSDK_512
 	NAME:=Qualcomm Technologies, Inc SDK 512MB Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(AUDIO) $(NSS_COMMON) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) \
-		$(WIFI_PKGS) $(WIFI_FW_PKGS) $(STORAGE) $(CD_ROUTER) $(SAL_QOS) $(UDP_CLF) kmod-qca-nss-fls-lite \
-		$(NETWORKING) $(OPENVPN) $(UTILS) $(HW_CRYPTO) \
-		$(VIDEO) $(IGMPSNOOPING_RSTP) $(IPSEC) $(QOS) $(QCA_ECM_PREMIUM) $(NSS_PPE) $(NSS_USERSPACE_OSS) \
-		$(NSS_MACSEC) $(TEST_TOOLS) $(NSS_CRYPTO) $(NSS_CLIENTS_STANDARD) \
-		$(COREBSP_UTILS) $(MAP_PKGS) $(FAILSAFE) -lacpd $(DIAG) \
+	PACKAGES:=$(OPENWRT_BASIC) $(OPENWRT_STANDARD) $(AUDIO) \
+		$(WIFI_PKGS) $(WIFI_FW_PKGS) $(STORAGE) \
+		$(UTILS) $(HW_CRYPTO) \
+		$(TEST_TOOLS) \
+		$(COREBSP_UTILS) $(FAILSAFE) $(DIAG) $(ERP)\
 		$(CNSS_DIAG) $(CTRL_APP_DUT) $(FTM) $(QMSCT_CLIENT) $(KPI) \
-		$(HYFI) kmod-qca-hyfi-bridge $(EMESH_SP) $(WIFI_PLUGINS) \
-		$(QCA_EZMESH) kmod-macvlan $(MINIDUMP) $(RSRC_MGR) $(NSS_L2TP)
+		$(MINIDUMP) iperf3 kmod-qca-hyfi-bridge \
+		$(NSS_512) $(WIFI_OPEN_NSS_PLGN_PKGS) \
+		$(OPTEE_CLIENT)
 endef
 
 define Profile/QSDK_512/Description
@@ -489,34 +402,31 @@ endef
 
 $(eval $(call Profile,QSDK_512))
 
-define Profile/QSDK_8M
-	NAME:=Qualcomm Technologies, Inc SDK 8MB Flash Profile
-	PACKAGES:=$(OPENWRT_BASIC) $(NSS_COMMON) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) \
-		$(WIFI_OPEN_PKGS_8M) $(NETWORKING_8MB) \
-		$(IGMPSNOOPING_RSTP) $(QCA_ECM_STANDARD) \
-		qrtr
+define Profile/QSDK_Default
+	NAME:=Qualcomm Technologies, Inc SDK Default Profile
+	PACKAGES:=$(OPTEE_CLIENT)
 endef
 
-define Profile/QSDK_8M/Description
-	QSDK 8M package set configuration.
+define Profile/QSDK_Default/Description
+	QSDK Default package set configuration.
 	Enables wifi open source packages
 endef
 
-$(eval $(call Profile,QSDK_8M))
+$(eval $(call Profile,QSDK_Default))
 
 define Profile/QSDK_16M
 	NAME:=Qualcomm Technologies, Inc SDK 16MB Flash Profile
-	PACKAGES:=$(OPENWRT_BASIC) wififw_mount_script $(NSS_COMMON) $(NSS_PPE_16M) \
-		$(SWITCH_SSDK_NOHNAT_PKGS) $(QCA_PHY_PKGS) \
-		$(WIFI_PKGS_16M) qca-wifi-hk-fw-hw1-10.4-asic $(NETWORKING_16MB) \
-		$(IGMPSNOOPING_RSTP) $(QCA_ECM_STANDARD) \
+	PACKAGES:=$(OPENWRT_BASIC) wififw_mount_script \
+		$(WIFI_PKGS_16M) qca-wifi-hk-fw-hw1-10.4-asic \
 		xz xz-utils -kmod-usb-f-qdss \
 		-kmod-testssr -kmod-ata-core -kmod-ata-ahci -kmod-ata-ahci-platform \
 		-kmod-usb2 -kmod-usb3 -kmod-usb-phy-ipq5018 -kmod-usb-dwc3-qcom \
 		-kmod-bt_tty -kmod-clk-test -sysupgrade-helper -fwupgrade-tools \
 		-urandom-seed -urngd -kmod-usb-core -kmod-usb-dwc3-internal \
-		-kmod-usb-dwc3-qcom-internal -kmod-usb-gadget -kmod-usb-phy-ipq807x -kmod-usb-phy-ipq5018
+		-kmod-usb-dwc3-qcom-internal -kmod-usb-gadget -kmod-usb-phy-ipq807x -kmod-usb-phy-ipq5018 \
+		$(NSS_16M) \
+		$(OPTEE_CLIENT)
+
 endef
 
 define Profile/QSDK_16M/Description

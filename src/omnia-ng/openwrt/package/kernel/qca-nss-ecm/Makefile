@@ -3,12 +3,12 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=qca-nss-ecm
 PKG_RELEASE:=1
-PKG_VERSION:=1.0.r29
+PKG_VERSION:=1.0.r40
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://git.codelinaro.org/clo/qsdk/oss/lklm/qca-nss-ecm.git
-PKG_MIRROR_HASH:=68abd77147aac23d5b38c03239e1a91e1c3b9ef7aade4e66710b02d84e114a1b
-PKG_SOURCE_VERSION:=win.nss.$(PKG_VERSION)
+PKG_MIRROR_HASH:=850bd753b94f217bd4e6424d81a8a1434138b03661d0299f3a97184a3c64c18b
+PKG_SOURCE_VERSION:=b6af8ffbd52b0dedc68f3fb4c04a714d1df77b96
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -98,34 +98,6 @@ define KernelPackage/qca-nss-ecm-standard/install
 $(call KernelPackage/qca-nss-ecm/Default/install, $(1))
 endef
 
-# Variant with additional features enabled for noload profile
-define KernelPackage/qca-nss-ecm-noload
-  $(call KernelPackage/qca-nss-ecm/Default)
-  TITLE+= (with noload features)
-  PROVIDES:=kmod-qca-nss-ecm
-  VARIANT:=noload
-  DEPENDS+=+kmod-l2tp +kmod-pppol2tp +kmod-pptp +TARGET_ipq95xx:kmod-qca-nss-sfe +TARGET_ipq95xx:kmod-qca-nss-ppe \
-	   +TARGET_ipq96xx:kmod-qca-nss-sfe +TARGET_ipq96xx:kmod-qca-nss-ppe \
-	   +TARGET_ipq52xx:kmod-qca-nss-sfe +TARGET_ipq52xx:kmod-qca-nss-ppe \
-	   +TARGET_ipq53xx:kmod-qca-nss-sfe +TARGET_ipq53xx:kmod-qca-nss-ppe \
-	   +TARGET_ipq54xx:kmod-qca-nss-sfe +TARGET_ipq54xx:kmod-qca-nss-ppe \
-	   +kmod-bonding
-endef
-
-define KernelPackage/qca-nss-ecm-noload/Description
-  $(call KernelPackage/qca-nss-ecm/Description/Default)
-  When selected, this package installs the driver but does not load it at init.
-endef
-
-define KernelPackage/qca-nss-ecm-noload/install
-$(call KernelPackage/qca-nss-ecm/Default/install, $(1))
-	#
-	# Remove the START line from the init script, so that the symlink
-	# in the /etc/rc.d directory is not created.
-	#
-	sed -i '/START=/d' $(1)/etc/init.d/qca-nss-ecm
-endef
-
 define Build/InstallDev/qca-nss-ecm
 	$(INSTALL_DIR) $(1)/usr/include/qca-nss-ecm
 	$(CP) $(PKG_BUILD_DIR)/exports/* $(1)/usr/include/qca-nss-ecm/
@@ -172,6 +144,8 @@ ECM_MAKE_OPTS+=ECM_NON_PORTED_SUPPORT_ENABLE=y
 endif
 endif
 
+ECM_MAKE_OPTS+=ECM_INTERFACE_IPSEC_ENABLE=y
+
 ifneq ($(CONFIG_TARGET_ipq53xx)$(CONFIG_TARGET_ipq95xx)$(CONFIG_TARGET_ipq54xx),)
 ECM_MAKE_OPTS+=ECM_INTERFACE_SKIP_ACCEL_ENABLE=n
 ECM_MAKE_OPTS+=ECM_INTERFACE_DSA_ENABLE=y
@@ -189,6 +163,9 @@ ECM_MAKE_OPTS+=ECM_FRONT_END_SFE_ENABLE=y
 ECM_MAKE_OPTS+=ECM_FRONT_END_PPE_ENABLE=y
 FILES_EXAMPLES+=$(PKG_BUILD_DIR)/examples/ecm_sfe_l2.ko
 endif
+
+ECM_MAKE_OPTS+=ECM_FRONT_END_FSE_ENABLE=y
+ECM_MAKE_OPTS+=ECM_CLASSIFIER_MSCS_ENABLE=y
 
 ifneq ($(CONFIG_TARGET_ipq53xx),)
 ECM_MAKE_OPTS+=ECM_FRONT_END_SFE_ENABLE=y
@@ -283,5 +260,4 @@ define Build/Compile
 		modules
 endef
 
-$(eval $(call KernelPackage,qca-nss-ecm-noload))
 $(eval $(call KernelPackage,qca-nss-ecm-standard))
