@@ -1,190 +1,209 @@
-From 8f2616f6b822c3ff06f912f2357c517a6b0cb852 Mon Sep 17 00:00:00 2001
+From 4a0fcf4f76d8986019425a40eecd12b8a5a8a2e2 Mon Sep 17 00:00:00 2001
 From: Josef Schlehofer <pepe.schlehofer@gmail.com>
-Date: Wed, 15 Jun 2022 15:42:57 +0200
-Subject: [PATCH] dnsmasq: add patch for DHCPv6 to honor IPv6 address on MAC
- address
+Date: Tue, 22 Dec 2026 18:36:02 +0100
+Subject: [PATCH] dnsmasq: keep static DHCPv6 addresses of hosts known by MAC
 
-This patch is backported from the dnsmasq's mailing list [1]. It is
-useful when you want to honor IPv6 address based on MAC address for
-DHCPv6.
+When dnsmasq serves DHCPv6, a host with a static IPv6 address loses it
+when its DUID or IAID changes. Add a patch that goes by the MAC address,
+as DHCPv4 does.
 
-[1] https://lists.thekelleys.org.uk/pipermail/dnsmasq-discuss/2020q2/014044.html
+Count the release from the one in OpenWrt, so this applies to different
+OpenWrt branches.
 
 Signed-off-by: Josef Schlehofer <pepe.schlehofer@gmail.com>
 ---
- ...igning-IPv6-address-based-on-MAC-add.patch | 166 ++++++++++++++++++
- 1 file changed, 166 insertions(+)
+ package/network/services/dnsmasq/Makefile     |   3 +
+ ...igning-IPv6-address-based-on-MAC-add.patch | 170 ++++++++++++++++++
+ 2 files changed, 173 insertions(+)
  create mode 100644 package/network/services/dnsmasq/patches/300-DHCPv6-Honor-assigning-IPv6-address-based-on-MAC-add.patch
 
+diff --git a/package/network/services/dnsmasq/Makefile b/package/network/services/dnsmasq/Makefile
+index 19ae7b7..0900894 100644
+--- a/package/network/services/dnsmasq/Makefile
++++ b/package/network/services/dnsmasq/Makefile
+@@ -20,6 +20,9 @@ PKG_LICENSE:=GPL-2.0
+ PKG_LICENSE_FILES:=COPYING
+ PKG_CPE_ID:=cpe:/a:thekelleys:dnsmasq
+ 
++# Turris OS adds a patch, so it needs a higher release than OpenWrt has
++PKG_RELEASE:=$(shell expr $(PKG_RELEASE) + 1)
++
+ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(BUILD_VARIANT)/$(PKG_NAME)-$(PKG_UPSTREAM_VERSION)
+ 
+ PKG_INSTALL:=1
 diff --git a/package/network/services/dnsmasq/patches/300-DHCPv6-Honor-assigning-IPv6-address-based-on-MAC-add.patch b/package/network/services/dnsmasq/patches/300-DHCPv6-Honor-assigning-IPv6-address-based-on-MAC-add.patch
 new file mode 100644
-index 000000000000..4dd7e22b34a7
+index 0000000..b1f0f82
 --- /dev/null
 +++ b/package/network/services/dnsmasq/patches/300-DHCPv6-Honor-assigning-IPv6-address-based-on-MAC-add.patch
-@@ -0,0 +1,166 @@
-+From 93ac8f9d469ff08d41170eb6934842b3626d5fdd Mon Sep 17 00:00:00 2001
-+From: =?UTF-8?q?Pali=20Roh=C3=A1r?= <pali@kernel.org>
-+Date: Wed, 23 Dec 2015 22:10:44 +0100
-+Subject: [PATCH] DHCPv6: Honor assigning IPv6 address based on MAC address
+@@ -0,0 +1,170 @@
++From 8a8475164c802e05a709644425a64f12813233b0 Mon Sep 17 00:00:00 2001
++From: Josef Schlehofer <pepe.schlehofer@gmail.com>
++Date: Tue, 22 Dec 2026 18:36:02 +0100
++Subject: [PATCH] DHCPv6: keep the static address when the DUID or IAID changes
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
 +
-+Currently IPv6 addresses are assigned to tuple (IAID, DUID). When system
-+changes IAID/DUID then old assigned IPv6 address cannot be reused, even
-+when in config file was DHCPv6 assignment based on MAC address (and not on
-+DUID).
++A host that is known by its MAC address gets the static IPv6 address from
++--dhcp-host only with one DUID and IAID. After a reinstall or in another
++operating system these are different and the host gets a dynamic address.
 +
-+IAID/DUID is changed when rebooting from one operating system to another;
-+or after reinstalling system. In reality it is normal that DUID of some
-+machine is changed, so people rather assign also IPv6 addresses based on
-+MAC address.
++Do what DHCPv4 does. Such a host can take its static address over from an
++older lease of its own. When it has another address, it gets the static
++one at the next renew. With more static addresses in one subnet, each
++DUID still gets its own.
 +
-+So assigning IPv6 based on MAC address in dnsmasq is currently semi-broken.
++Based on a patch by Pali Rohár:
++https://lists.thekelleys.org.uk/pipermail/dnsmasq-discuss/2020q2/014044.html
 +
-+This patch tries to fix it and honors IPv6 config rules with MAC address,
-+to always assign particular IPv6 address to specific MAC address (when
-+configured). And ignores the fact if IAID/DUID was changed.
-+
-+Normally IPv6 address should be assigned by IAID/DUID (which also state
-+DHCPv6 RFCs), but dnsmasq has already some support for assigning IPv6
-+address based on MAC address, when users configured in config file.
-+
-+So this patch just tries to fix above problem for user configuration with
-+MAC addresses. It does not change assignment based on DUID.
++Signed-off-by: Josef Schlehofer <pepe.schlehofer@gmail.com>
 +---
-+ src/rfc3315.c | 55 +++++++++++++++++++++++++++++++++++++++++++--------
-+ 1 file changed, 47 insertions(+), 8 deletions(-)
++ src/rfc3315.c | 69 +++++++++++++++++++++++++++++++++++++++++++++------
++ 1 file changed, 61 insertions(+), 8 deletions(-)
 +
 +--- a/src/rfc3315.c
 ++++ b/src/rfc3315.c
-+@@ -48,7 +48,7 @@ static int build_ia(struct state *state,
-+ static void end_ia(int t1cntr, unsigned int min_time, int do_fuzz);
-+ static void mark_context_used(struct state *state, struct in6_addr *addr);
-+ static void mark_config_used(struct dhcp_context *context, struct in6_addr *addr);
-+-static int check_address(struct state *state, struct in6_addr *addr);
-++static int check_address(struct state *state, struct dhcp_config *config, struct in6_addr *addr);
++@@ -52,6 +52,8 @@ static void mark_config_used(struct dhcp
++ static int check_address(struct state *state, struct in6_addr *addr);
 + static int config_valid(struct dhcp_config *config, struct dhcp_context *context, struct in6_addr *addr, struct state *state, time_t now);
 + static struct addrlist *config_implies(struct dhcp_config *config, struct dhcp_context *context, struct in6_addr *addr);
+++static int other_static_addr(struct state *state, struct dhcp_config *config, struct dhcp_context *context, struct in6_addr *addr,
+++			     struct in6_addr *static_addr, time_t now);
 + static void add_address(struct state *state, struct dhcp_context *context, unsigned int lease_time, void *ia_option, 
-+@@ -688,8 +688,13 @@ static int dhcp6_no_relay(struct state *
-+ 		      }
-+ 		    else if (!(c = address6_available(state->context, &req_addr, solicit_tags, plain_range)))
-+ 		      continue; /* not an address we're allowed */
-+-		    else if (!check_address(state, &req_addr))
-++		    else if (!check_address(state, config, &req_addr))
-+ 		      continue; /* address leased elsewhere */
-++		    else if (state->mac_len && config &&
-++			     config_has_mac(config, state->mac, state->mac_len, state->mac_type) &&
-++			     match_netid(c->filter, solicit_tags, plain_range) &&
-++			     !config_implies(config, c, &req_addr))
-++		      continue; /* another static address is configured */
-+ 		    
-+ 		    /* add address to output packet */
-+ 		    add_address(state, c, lease_time, ia_option, &min_time, &req_addr, now);
-+@@ -701,7 +706,10 @@ static int dhcp6_no_relay(struct state *
-+ 	    
-+ 	    /* Suggest configured address(es) */
-+ 	    for (c = state->context; c; c = c->current) 
-+-	      if (!(c->flags & CONTEXT_CONF_USED) &&
-++	      if ((!(c->flags & CONTEXT_CONF_USED) ||
-++		   (state->mac_len && config &&
-++		    config_has_mac(config, state->mac, state->mac_len, state->mac_type)
-++		   )) &&
-+ 		  match_netid(c->filter, solicit_tags, plain_range) &&
-+ 		  config_valid(config, c, &addr, state, now))
-+ 		{
-+@@ -725,6 +733,11 @@ static int dhcp6_no_relay(struct state *
++ 			unsigned int *min_time, struct in6_addr *addr, time_t now);
++ static void update_leases(struct state *state, struct dhcp_context *context, struct in6_addr *addr, unsigned int lease_time, time_t now);
++@@ -756,7 +758,8 @@ static int dhcp6_no_relay(struct state *
++ 	    while ((ltmp = lease6_find_by_client(ltmp, state->ia_type == OPTION6_IA_NA ? LEASE_NA : LEASE_TA, state->clid, state->clid_len, state->iaid)))
++ 	      {
 + 		req_addr = ltmp->addr6;
-+ 		if ((c = address6_available(state->context, &req_addr, solicit_tags, plain_range)))
++-		if ((c = address6_available(state->context, &req_addr, solicit_tags, plain_range)))
+++		if ((c = address6_available(state->context, &req_addr, solicit_tags, plain_range)) &&
+++		    !((c->flags & CONTEXT_USED) && other_static_addr(state, config, c, &req_addr, &addr, now)))
 + 		  {
-++		    if (state->mac_len && config &&
-++			config_has_mac(config, state->mac, state->mac_len, state->mac_type) &&
-++			match_netid(c->filter, solicit_tags, plain_range) &&
-++			!config_implies(config, c, &req_addr))
-++		      continue; /* skip this lease because another static address is configured */
 + 		    add_address(state, c, c->lease_time, NULL, &min_time, &req_addr, now);
 + 		    mark_context_used(state, &req_addr);
-+ 		    get_context_tag(state, c);
-+@@ -859,7 +872,7 @@ static int dhcp6_no_relay(struct state *
++@@ -862,7 +865,7 @@ static int dhcp6_no_relay(struct state *
++ 	      
++ 	    for (; ia_option; ia_option = opt6_find(opt6_next(ia_option, ia_end), ia_end, OPTION6_IAADDR, 24))
++ 	      {
++-		struct in6_addr req_addr;
+++		struct in6_addr req_addr, static_addr;
++ 		struct dhcp_context *dynamic, *c;
++ 		unsigned int lease_time;
++ 		int config_ok = 0;
++@@ -883,7 +886,9 @@ static int dhcp6_no_relay(struct state *
 + 			put_opt6_string(_("address unavailable"));
 + 			end_opt6(o1);
 + 		      }
 +-		    else if (!check_address(state, &req_addr))
-++		    else if (!check_address(state, config, &req_addr))
+++		    else if (!check_address(state, &req_addr) &&
+++			     !(config_ok && config_valid(config, c, &static_addr, state, now) &&
+++			       IN6_ARE_ADDR_EQUAL(&static_addr, &req_addr)))
 + 		      {
 + 			/* Address leased to another DUID/IAID */
 + 			o1 = new_opt6(OPTION6_STATUS_CODE);
-+@@ -989,6 +1002,16 @@ static int dhcp6_no_relay(struct state *
++@@ -949,6 +954,7 @@ static int dhcp6_no_relay(struct state *
++ 
++ 	/* set reply message type */
++ 	outmsgtype = DHCP6REPLY;
+++	state->lease_allocate = 1;
++ 	
++ 	log6_quiet(state, msg_type == DHCP6RENEW ? "DHCPRENEW" : "DHCPREBIND", NULL, NULL);
++ 
++@@ -967,7 +973,7 @@ static int dhcp6_no_relay(struct state *
++ 	    for (; ia_option; ia_option = opt6_find(opt6_next(ia_option, ia_end), ia_end, OPTION6_IAADDR, 24))
++ 	      {
++ 		struct dhcp_lease *lease = NULL;
++-		struct in6_addr req_addr;
+++		struct in6_addr req_addr, static_addr;
++ 		unsigned int preferred_time =  opt6_uint(ia_option, 16, 4);
++ 		unsigned int valid_time =  opt6_uint(ia_option, 20, 4);
++ 		char *message = NULL;
++@@ -1010,8 +1016,20 @@ static int dhcp6_no_relay(struct state *
++ 		      }
++ 		  }
++ 		
++-		if ((this_context = address6_available(state->context, &req_addr, tagif, 1)) ||
++-		    (this_context = address6_valid(state->context, &req_addr, tagif, 1)))
+++		if (((this_context = address6_available(state->context, &req_addr, tagif, 1)) ||
+++		     (this_context = address6_valid(state->context, &req_addr, tagif, 1))) &&
+++		    other_static_addr(state, config, this_context, &req_addr, &static_addr, now))
+++		  {
+++		    /* A client that has no address left may not ask for a new one, so add it here.
+++		       The old lease goes first, the table can be full. */
+++		    lease_prune(lease, now);
+++		    add_address(state, this_context, have_config(config, CONFIG_TIME) ? config->lease_time : this_context->lease_time,
+++				NULL, &min_time, &static_addr, now);
+++		    preferred_time = valid_time = 0;
+++		    message = _("static lease available");
+++		    address_assigned = 1;
+++		  }
+++		else if (this_context)
 + 		  {
 + 		    unsigned int lease_time;
 + 
-++		    /* check if another static address is preferred */
-++		    if (state->mac_len && config &&
-++		        config_has_mac(config, state->mac, state->mac_len, state->mac_type) &&
-++		        !config_implies(config, this_context, &req_addr))
-++		      {
-++			preferred_time = valid_time = 0;
-++			message = _("deprecated");
-++		      }
-++		    else
-++		      {
-+ 		    get_context_tag(state, this_context);
-+ 		    
-+ 		    if (config_implies(config, this_context, &req_addr) && have_config(config, CONFIG_TIME))
-+@@ -1014,6 +1037,7 @@ static int dhcp6_no_relay(struct state *
-+ 		    
-+ 		    if (preferred_time == 0)
-+ 		      message = _("deprecated");
-++		      }
-+ 
-+ 		    address_assigned = 1;
-+ 		  }
-+@@ -1070,11 +1094,22 @@ static int dhcp6_no_relay(struct state *
-+ 		 ia_option = opt6_find(opt6_next(ia_option, ia_end), ia_end, OPTION6_IAADDR, 24))
-+ 	      {
-+ 		struct in6_addr req_addr;
-++		struct dhcp_context *c;
-++		int config_addr_ok = 1;
-+ 
-+ 		/* alignment */
-+ 		memcpy(&req_addr, opt6_ptr(ia_option, 0), IN6ADDRSZ);
-++
-++		c = address6_valid(state->context, &req_addr, tagif, 1);
-++
-++		if (c && state->mac_len && config &&
-++		    config_has_mac(config, state->mac, state->mac_len, state->mac_type) &&
-++		    !config_implies(config, c, &req_addr))
-++		  {
-++		    config_addr_ok = 0;
-++		  }
-+ 		
-+-		if (!address6_valid(state->context, &req_addr, tagif, 1))
-++		if (!c || !config_addr_ok)
-+ 		  {
-+ 		    o1 = new_opt6(OPTION6_STATUS_CODE);
-+ 		    put_opt6_short(DHCP6NOTONLINK);
-+@@ -1692,11 +1727,15 @@ static void mark_config_used(struct dhcp
-+       context->flags |= CONTEXT_CONF_USED;
++@@ -1746,6 +1764,32 @@ static int check_address(struct state *s
 + }
 + 
-+-/* make sure address not leased to another CLID/IAID */
-+-static int check_address(struct state *state, struct in6_addr *addr)
-++/* check that ipv6 address belongs to config with same mac address as in state or ipv6 address is not leased to another CLID/IAID */
-++static int check_address(struct state *state, struct dhcp_config *config, struct in6_addr *addr)
-+ { 
-+   struct dhcp_lease *lease;
 + 
-++  if (state->mac_len && config &&
-++      config_has_mac(config, state->mac, state->mac_len, state->mac_type))
-++    return 1;
+++/* The DUID and IAID of a host that is known by its MAC address can change. */
+++static int known_by_mac(struct state *state, struct dhcp_config *config)
+++{
+++  return config && state->mac_len != 0 &&
+++    config_has_mac(config, state->mac, state->mac_len, state->mac_type);
+++}
 ++
-+   if (!(lease = lease6_find_by_addr(addr, 128, 0)))
-+     return 1;
+++/* return true if a host that is known by its MAC address has *addr, but would get
+++   *static_addr when it asks again. */
+++static int other_static_addr(struct state *state, struct dhcp_config *config, struct dhcp_context *context, struct in6_addr *addr,
+++			     struct in6_addr *static_addr, time_t now)
+++{
+++  struct dhcp_lease *lease;
+++
+++  if (!known_by_mac(state, config) ||
+++      config_implies(config, context, addr) ||
+++      !config_valid(config, context, static_addr, state, now))
+++    return 0;
+++
+++  /* another IA of the same client can have the static address */
+++  return !(lease = lease6_find_by_addr(static_addr, 128, 0)) ||
+++    lease->iaid == state->iaid ||
+++    lease->clid_len != state->clid_len ||
+++    memcmp(lease->clid, state->clid, state->clid_len) != 0;
+++}
+++
++ /* return true of *addr could have been generated from config. */
++ static struct addrlist *config_implies(struct dhcp_config *config, struct dhcp_context *context, struct in6_addr *addr)
++ {
++@@ -1778,8 +1822,9 @@ static struct addrlist *config_implies(s
 + 
-+@@ -1773,7 +1812,7 @@ static int config_valid(struct dhcp_conf
-+ 	  {
-+ 	    setaddr6part(addr, addrpart+i);
++ static int config_valid(struct dhcp_config *config, struct dhcp_context *context, struct in6_addr *addr, struct state *state, time_t now)
++ {
++-  u64 addrpart, i, addresses;
+++  u64 addrpart, i, addresses, leased = 0;
++   struct addrlist *addr_list;
+++  struct dhcp_lease *lease;
++   
++   if (!config || !(config->flags & CONFIG_ADDR6))
++     return 0;
++@@ -1812,10 +1857,18 @@ static int config_valid(struct dhcp_conf
 + 	    
-+-	    if (check_address(state, addr))
-++	    if (check_address(state, config, addr))
++ 	    if (check_address(state, addr))
 + 	      return 1;
+++
+++	    leased++;
 + 	  }
 +       }
++   
++-  return 0;
+++  /* As in DHCPv4, a host can take its static address over from an older lease of its
+++     own. More than one address is there to give each CLID/IAID its own. The MAC
+++     address of a lease is not known after a restart. */
+++  return leased == 1 && known_by_mac(state, config) &&
+++    (lease = lease6_find_by_addr(addr, 128, 0)) &&
+++    (lease->hwaddr_len == 0 ||
+++     config_has_mac(config, lease->hwaddr, lease->hwaddr_len, lease->hwaddr_type));
++ }
++ 
++ /* Calculate valid and preferred times to send in leases/renewals. 
