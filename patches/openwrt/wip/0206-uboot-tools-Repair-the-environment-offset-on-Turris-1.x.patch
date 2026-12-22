@@ -1,0 +1,40 @@
+From 3844abb4d9f27ce0cca05c9739a4d840d609e52e Mon Sep 17 00:00:00 2001
+From: Josef Schlehofer <pepe.schlehofer@gmail.com>
+Date: Tue, 22 Dec 2026 19:47:42 +0100
+Subject: [PATCH] uboot-tools: Repair the environment offset on Turris 1.x
+
+The environment has its own partition, /dev/mtd5, and starts at its
+beginning. In the previous layout mtd5 was the whole U-Boot area with the
+environment at 0x20000.
+
+Routers which were set up with that layout or with the wrong offset keep
+it, because the script does nothing when /etc/config/ubootenv exists.
+fw_printenv then reads at the end of the partition and never returns.
+
+Change the offset when the file still has the old values. An upgrade runs
+the script before the reboot, so wait for the kernel with the new layout.
+
+Signed-off-by: Josef Schlehofer <pepe.schlehofer@gmail.com>
+---
+ package/boot/uboot-tools/files/mpc85xx | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/package/boot/uboot-tools/files/mpc85xx b/package/boot/uboot-tools/files/mpc85xx
+index 5d8072e370..aabba25fa1 100644
+--- a/package/boot/uboot-tools/files/mpc85xx
++++ b/package/boot/uboot-tools/files/mpc85xx
+@@ -1,3 +1,14 @@
++# The environment of Turris 1.x used to be at 0x20000 of mtd5, now mtd5 is only the environment
++if [ "$(uci -q get ubootenv.@ubootenv[0].dev)" = "/dev/mtd5" ] && \
++   [ "$(uci -q get ubootenv.@ubootenv[0].offset)" = "0x20000" ]; then
++	# An upgrade runs this before the reboot, maybe still with the old layout.
++	# The error keeps the script in uci-defaults for the next boot.
++	grep -q '^mtd5: .*"u-boot-env"' /proc/mtd || exit 1
++	uci set ubootenv.@ubootenv[0].offset="0x0"
++	uci commit ubootenv
++	sed -i "s|^/dev/mtd5 0x20000 |/dev/mtd5 0x0 |" /etc/fw_env.config
++fi
++
+ [ -e /etc/config/ubootenv ] && exit 0
+ 
+ touch /etc/config/ubootenv
